@@ -1,39 +1,45 @@
-# Python cache/build artifacts
-__pycache__/
-*.py[cod]
-*.pyo
-.pytest_cache/
-.ruff_cache/
-.mypy_cache/
-.coverage
-htmlcov/
-
-# Local virtual environments
-.venv/
-venv/
-env/
-
-# Application build artifacts
-build/
-dist/
-
-# Local operating-system files
-.DS_Store
-Thumbs.db
-desktop.ini
-
 # Local secrets/config
 .env
 .env.*
 !.env.example
+credentials.json
+secrets.json
+service-account*.json
+
+# Private keys / certificates
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+id_ecdsa
 
 # Local application data
 database/*.db
 database/*.db-wal
 database/*.db-shm
 backups/*.db
+*.sqlite
+*.sqlite3
 
-# Generated/customer files
+# Python cache and test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Build and local environment artifacts
+.venv/
+venv/
+env/
+build/
+dist/
+
+# Generated or potentially private files
 assets/components/
 assets/datasheets/
 test_outputs/
@@ -41,3 +47,12 @@ test_outputs/
 *.xlsx
 *.xls
 *.pdf
+
+# Local operating-system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE/editor settings
+.idea/
+.vscode/
