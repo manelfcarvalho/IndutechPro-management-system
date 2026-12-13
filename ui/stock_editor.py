@@ -77,7 +77,8 @@ class StockEditor(c.CTkToplevel):
         self.fields(right, ("qty", "Stock · un."), ("minimum", "Mínimo · un."))
         self.hint = k.label(right, "", 12, k.MUTED, wraplength=275, justify="left")
         self.hint.pack(fill="x", padx=15, pady=(9, 4))
-        k.button(right, "Aplicar margem ao preço", self.calculate, "normal").pack(anchor="w", padx=15, pady=(8, 14))
+        self.apply_margin = k.button(right, "Aplicar margem ao preço", self.calculate, "normal")
+        self.apply_margin.pack(anchor="w", padx=15, pady=(8, 14))
         k.label(left, "Ficha técnica", 12, k.MUTED, True).pack(anchor="w", padx=15, pady=(6, 3))
         attachments = k.frame(left)
         attachments.pack(fill="x", padx=15, pady=(2, 14))
@@ -90,7 +91,12 @@ class StockEditor(c.CTkToplevel):
         defaults = {"qty": 0, "minimum": 5, "price": 0, "preco_compra": 0, **(row or {}), "margin": margin}
         for key, entry in self.entries.items():
             value = defaults.get(key)
-            if key in ("price", "preco_compra", "margin"):
+            if key in ("price", "preco_compra"):
+                raw = value or 0
+                value = (f"{raw:.2f}" if isinstance(raw, (int, float)) and round(raw, 2) == raw else str(raw)).replace(
+                    ".", ","
+                )
+            elif key == "margin":
                 value = str(value or 0).replace(".", ",")
             entry.insert(0, str(value if value is not None else ""))
             if key in ("preco_compra", "margin"):
@@ -120,7 +126,10 @@ class StockEditor(c.CTkToplevel):
         try:
             price = stock_form.sale_price(self.entries["preco_compra"].get(), self.entries["margin"].get())
         except (ValueError, ArithmeticError):
-            self.hint.configure(text="Verifique a compra e a margem.", text_color=k.RED)
+            self.preview()
+            return
+        if not price:
+            self.preview()
             return
         entry = self.entries["price"]
         entry.delete(0, "end")
@@ -137,11 +146,18 @@ class StockEditor(c.CTkToplevel):
                 text_color=k.GOLD if qty < low else k.GREEN,
             )
             suggested = stock_form.sale_price(fields["preco_compra"], fields["margin"])
+            self.apply_margin.configure(state="normal" if suggested else "disabled")
+            if not suggested:
+                self.hint.configure(
+                    text="Indique o custo de compra para calcular um preço de venda.", text_color=k.MUTED
+                )
+                return
             self.hint.configure(
                 text=f"Venda sugerida   {k.money(suggested)}\nA margem é uma simulação para esta peça.",
                 text_color=k.MUTED,
             )
         except (ValueError, ArithmeticError):
+            self.apply_margin.configure(state="disabled")
             self.balance.configure(text="Verifique os valores", text_color=k.GOLD)
             self.hint.configure(text="Verifique a compra, a margem e as quantidades.", text_color=k.GOLD)
 
@@ -200,3 +216,70 @@ class StockEditor(c.CTkToplevel):
             self.page.refresh_data(force=True)
 
         run_db_operation(self.page.app.root, lambda: stock_form.save(self.db, fields, self.original, pdf), finish)
+
+
+def margin_settings(page):
+    db = page.app.db_manager
+    win = c.CTkToplevel(page.app.root, fg_color=k.BG)
+    win.transient(page.app.root)
+    win.geometry("480x335")
+    win.minsize(465, 330)
+    win.title("Margem de venda")
+    body = k.card(win)
+    body.pack(fill="both", expand=True, padx=16, pady=16)
+    k.label(body, "Margem de venda", 20, k.INK, True).pack(anchor="w", padx=20, pady=(15, 5))
+    k.label(body, "Percentagem a acrescentar ao custo de compra", 13, k.MUTED).pack(anchor="w", padx=20)
+    entry = k.field(body, width=130)
+    entry.pack(anchor="w", padx=20, pady=10)
+    entry.insert(0, str(db.get_setting("default_margin", "30")).replace(".", ","))
+    bulk = c.CTkSwitch(
+        body, text="Recalcular preços das peças existentes", font=k.font(13, True), progress_color=k.ORANGE
+    )
+    bulk.pack(anchor="w", padx=20, pady=(4, 6))
+    k.label(
+        body,
+        "Por defeito, só muda a sugestão para novas peças.\nA atualização ignora peças sem custo de compra.",
+        12,
+        k.MUTED,
+        justify="left",
+    ).pack(anchor="w", padx=20)
+    footer = k.frame(body)
+    footer.pack(side="bottom", fill="x", padx=20, pady=16)
+
+    def save():
+        value = entry.get()
+        try:
+            stock_form.sale_price(1, value)
+        except (ValueError, ArithmeticError):
+            return messagebox.showwarning(
+                "Margem inválida", "Indique uma percentagem válida, igual ou superior a zero.", parent=win
+            )
+        apply_all = bool(bulk.get())
+        if apply_all and not messagebox.askyesno(
+            "Recalcular preços",
+            f"Substituir os preços de venda, incluindo os manuais, aplicando {value}% ao custo de compra positivo?",
+            parent=win,
+        ):
+            return
+
+        def done(count, error):
+            if error:
+                submit.configure(state="normal")
+                messagebox.showerror("Margem", str(error), parent=win)
+                return
+            win.destroy()
+            if apply_all:
+                page.refresh_data(force=True)
+                messagebox.showinfo("Margem de venda", f"Preços atualizados · {count}", parent=page.app.root)
+
+        submit.configure(state="disabled")
+        run_db_operation(page.app.root, lambda: stock_form.set_margin(db, value, reprice=apply_all), done)
+
+    def close():
+        if submit.cget("state") == "normal":
+            win.destroy()
+
+    submit = k.button(footer, "Guardar", save, "main", width=100)
+    submit.pack(side="right")
+    k.button(footer, "Cancelar", close, "quiet").pack(side="right", padx=6)
+    win.protocol("WM_DELETE_WINDOW", close)

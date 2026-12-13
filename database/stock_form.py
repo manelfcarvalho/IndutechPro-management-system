@@ -75,3 +75,24 @@ def save(db, fields, original=None, pdf=None):
         if isinstance(exc, sqlite3.IntegrityError) and "components.code" in str(exc):
             raise ValueError("Já existe uma peça com esse código.") from exc
         raise
+
+
+def set_margin(db, text, *, reprice=False):
+    """Keep the default and optional catalogue update in one transaction."""
+    margin = quantity(text, "Margem")
+    sale_price(1, margin)
+    with db.get_connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('default_margin', ?)", (str(margin),))
+        changed = 0
+        if reprice:
+            conn.create_function("suggested_price", 1, lambda cost: sale_price(cost, margin))
+            try:
+                changed = conn.execute(
+                    "UPDATE components SET price=suggested_price(preco_compra) "
+                    "WHERE preco_compra>0 AND suggested_price(preco_compra)>0 AND price<>suggested_price(preco_compra)"
+                ).rowcount
+            finally:
+                conn.create_function("suggested_price", 1, None)
+        conn.commit()
+        return changed

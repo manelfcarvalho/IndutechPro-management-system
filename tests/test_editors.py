@@ -82,3 +82,14 @@ class EditorTests(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 stock_form.save(self.db, dict(self.fields, **{name: invalid}), self.part)
         self.assertEqual(self.db.get_component_by_id(self.key), self.part)
+
+    def test_bulk_margin_requires_opt_in_and_skips_zero_costs(self):
+        self.db.add_component("B", "Sem custo", 19, 5)
+        self.assertEqual(stock_form.set_margin(self.db, "25"), 0)
+        self.assertEqual(self.db.get_component_by_id(self.key)["price"], 12.5)
+        self.assertEqual(stock_form.set_margin(self.db, "25", reprice=True), 1)
+        self.assertEqual(self.db.get_component_by_id(self.key)["price"], 9.38)
+        self.assertEqual(self.db.get_component_by_code("B")["price"], 19)
+        with self.assertRaises(ValueError):
+            stock_form.set_margin(self.db, "nan", reprice=True)
+        self.assertEqual(self.db.get_setting("default_margin"), "25.0")

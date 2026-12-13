@@ -95,6 +95,8 @@ def main():
                     app.root.after(70, check_stock)
                     return
                 capture("normal", "editar-peca", editor)
+                assert editor.apply_margin.cget("state") == "disabled"
+                assert editor.entries["price"].get() == "5,00"
                 editor.entries["location"].insert(0, "A-12")
                 editor.submit()
                 app.root.after(150, finish)
