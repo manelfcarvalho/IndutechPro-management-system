@@ -142,14 +142,15 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.total_value_label.pack(side="bottom", anchor="w", padx=15, pady=(0, 5))
         k.label(self.summary, "Total com IVA", 12, k.MUTED).pack(side="bottom", anchor="w", padx=15)
         self.costs = []
-        for i, name in enumerate(
-            ("Peças", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA · 23%")
-        ):
+        for i, name in enumerate(("Peças", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")):
             if i == 5:
                 k.frame(self.summary, k.EDGE, height=1).pack(fill="x", padx=15, pady=4)
             row = k.frame(self.summary)
             row.pack(fill="x", padx=15, pady=3)
-            k.label(row, name, 12, k.MUTED).pack(side="left")
+            label = k.label(row, name, 12, k.MUTED)
+            label.pack(side="left")
+            if i == 6:
+                self.tax_label = label
             value = k.label(row, "", 12, k.INK, True)
             value.pack(side="right")
             self.costs.append(value)
@@ -346,7 +347,11 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             k.label(row, f"{part['name']}  ·  {k.money(line(n, part['price']))}", 12, k.INK).pack(side="left", padx=5)
 
     def load_rates(self):
-        from database.pricing import rates_for
+        from database.pricing import rates_for, vat_rate
+
+        self.vat = vat_rate(self.db)
+        if hasattr(self, "tax_label"):
+            self.tax_label.configure(text=f"IVA · {self.vat:g}%")
 
         self.rates = rates_for(self.db)
         self.rules = self.db.get_transport_rules()
@@ -383,7 +388,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             if not part or self.available(part) < n:
                 raise ValueError("Verifique as quantidades no separador Peças.")
             parts.append((n, part["price"]))
-        amounts = estimate(parts, labor, hours, elec, weight, tests, self.rates, self.rules)
+        amounts = estimate(parts, labor, hours, elec, weight, tests, self.rates, self.rules, vat=self.vat)
         return amounts, dict(
             labor_type=labor,
             hours_worked=hours,
@@ -480,6 +485,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             components_to_consume=parts,
             used_parts=",".join(f"{i}:{n}" for i, n in parts) or "Nenhum",
             clear_draft=True,
+            expected_vat=self.vat,
         )
         self.saving = True
         self.submit_button.configure(state="disabled")

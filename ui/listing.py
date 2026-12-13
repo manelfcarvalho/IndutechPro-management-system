@@ -247,6 +247,8 @@ class Listing(c.CTkFrame):
         run_db_operation(self.app.root, task, done)
 
     def open_record(self, row):
+        if self.section == "client_list":
+            return workshop.client_history(self, row)
         win = workshop.window(
             self,
             {"clients": "Ficha de obra", "stock": "Componente", "client_list": "Ficha de cliente"}[self.section],
@@ -303,13 +305,6 @@ class Listing(c.CTkFrame):
             action(4, "Prazos e garantia", lambda: workshop.job(self, row))
             action(5, "Ficha completa", lambda: self.show_repair_details(row))
             action(6, "Eliminar obra", lambda: self.safe_delete(row), "danger")
-        elif self.section == "client_list":
-            for key, title in [("phone", "Telefone"), ("nif", "NIF"), ("address", "Morada")]:
-                info(title, row.get(key))
-            action(0, "Histórico e saldo", lambda: workshop.client_history(self, row))
-            action(1, "Nova reparação", lambda: self.app.new_for(row), "main")
-            action(2, "Editar cliente", lambda: self.open_client_dialog(row))
-            action(3, "Eliminar cliente", lambda: self.delete_client(row), "danger")
         else:
             info("Referência", row["code"])
             info("Existências", f"{row['qty']} unidades   ·   Mínimo {row['minimum']}")

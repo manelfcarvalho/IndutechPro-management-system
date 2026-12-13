@@ -5,6 +5,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 
 from ui.utils import run_db_operation
+from ui.customer import client_history as client_history
 
 
 def data_menu(page):
@@ -48,70 +49,6 @@ def window(page, title, size="740x530"):
     win.geometry(size)
     win.transient(page.app.root)
     return win
-
-
-def client_history(page, client):
-    win = window(page, client["name"])
-    from ui.grid import Grid
-
-    db = page.app.db_manager
-    summary = ctk.CTkLabel(win, text="A carregar…")
-    summary.pack(pady=12)
-    table = Grid(win, "clients", lambda row: job(page, row))
-    table.pack(fill="both", expand=True, padx=14)
-    bar = ctk.CTkFrame(win, fg_color="transparent")
-    bar.pack(fill="x", padx=14, pady=10)
-    position = ctk.CTkLabel(bar, text="")
-    position.pack(side="left")
-    offset = 0
-    size = 20
-
-    def load(delta=0):
-        nonlocal offset
-        offset = max(0, offset + delta * size)
-        previous.configure(state="disabled")
-        following.configure(state="disabled")
-
-        def fetch():
-            with db.get_connection() as conn:
-                totals = conn.execute(
-                    "SELECT count(*), coalesce(sum(total),0), "
-                    "coalesce(sum(CASE WHEN payment_status='Pago' THEN total ELSE 0 END),0) "
-                    "FROM repairs WHERE client_id=?",
-                    (client["id"],),
-                ).fetchone()
-                rows = conn.execute(
-                    "SELECT id, client, date, problem_summary, device_imei, repair_status, payment_status, "
-                    "total, due_date, warranty_until FROM repairs WHERE client_id=? "
-                    "ORDER BY date DESC,id DESC LIMIT ? OFFSET ?",
-                    (client["id"], size, offset),
-                )
-                return totals, [dict(row) for row in rows]
-
-        def display(data, error):
-            if not win.winfo_exists():
-                return
-            if error:
-                summary.configure(text=str(error))
-                return
-            from ui.kit import money
-
-            (count, total, paid), rows = data
-            summary.configure(
-                text=f"{count} obras   ·   Pago {money(paid)}   ·   Por pagar {money(total - paid)}   (sem IVA)"
-            )
-            table.show(rows, "Sem obras registadas.")
-            position.configure(text=f"{offset + 1} – {offset + len(rows)} de {count}" if rows else "")
-            previous.configure(state="normal" if offset else "disabled")
-            following.configure(state="normal" if offset + len(rows) < count else "disabled")
-
-        run_db_operation(page.app.root, fetch, display)
-
-    following = ctk.CTkButton(bar, text="Seguinte", width=90, command=lambda: load(1))
-    following.pack(side="right")
-    previous = ctk.CTkButton(bar, text="Anterior", width=90, command=lambda: load(-1))
-    previous.pack(side="right", padx=6)
-    load()
 
 
 def job(page, repair):

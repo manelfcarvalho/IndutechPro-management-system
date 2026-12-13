@@ -95,7 +95,14 @@ def main():
                     app.root.after(70, check_stock)
                     return
                 capture("normal", "editar-peca", editor)
+                assert editor.apply_margin.cget("state") == "normal"
+                original_cost = editor.entries["preco_compra"].get()
+                editor.entries["preco_compra"].delete(0, "end")
+                editor.entries["preco_compra"].insert(0, "0")
+                editor.preview()
                 assert editor.apply_margin.cget("state") == "disabled"
+                editor.entries["preco_compra"].delete(0, "end")
+                editor.entries["preco_compra"].insert(0, original_cost)
                 assert editor.entries["price"].get() == "5,00"
                 editor.entries["location"].insert(0, "A-12")
                 editor.submit()
@@ -107,8 +114,31 @@ def main():
                     app.root.after(70, finish)
                     return
                 assert (part["price"], part["qty"]) == (5, 1)
-                completed.append("editors")
-                app.root.destroy()
+                from ui.settings import show_settings
+                from ui.customer import client_history
+
+                client = client_history(app.pages["client_list"], db.get_client_by_id(1))
+
+                def show_tabs():
+                    capture("normal", "cliente", client)
+                    client.destroy()
+                    show_settings(app, "Tarifas")
+                    win = app.settings_window
+                    win.entries["vat_rate"].delete(0, "end")
+                    win.entries["vat_rate"].insert(0, "15")
+                    win.add_rule("10", "14,5")
+
+                    def save_settings():
+                        capture("normal", "definicoes", win)
+                        win.save()
+                        assert app.pages["service"].vat == 15
+                        assert db.get_transport_rules()[-1] == {"max": 10, "price": 14.5}
+                        completed.append("editors")
+                        app.root.destroy()
+
+                    app.root.after(500, save_settings)
+
+                app.root.after(450, show_tabs)
 
             app.pages["clients"].open_edit_repair_window(33)
             app.root.after(450, check_editors)
@@ -153,8 +183,14 @@ def main():
         app.root.after(900, advance)
         app.root.after(45000, app.root.destroy)
         try:
-            with patch(
-                "tkinter.messagebox.showerror", side_effect=lambda *a, **kw: fail(None, RuntimeError(str(a)), None)
+            with (
+                patch(
+                    "tkinter.messagebox.showwarning",
+                    side_effect=lambda *a, **kw: fail(None, RuntimeError(str(a)), None),
+                ),
+                patch(
+                    "tkinter.messagebox.showerror", side_effect=lambda *a, **kw: fail(None, RuntimeError(str(a)), None)
+                ),
             ):
                 app.run()
         finally:

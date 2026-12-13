@@ -55,7 +55,6 @@ class RepairEditor(ServicePage):
         super().build_summary()
         self.submit_button.configure(text="Guardar alterações")
 
-
     def build_identity(self, body):
         self.section(body, "Cliente")
         k.label(body, self.original["client"], 14, k.INK, wraplength=335, justify="left").pack(anchor="w", padx=11)
@@ -87,10 +86,12 @@ class RepairEditor(ServicePage):
         self.selected_components = list(self.reserved.items())
         self.refresh_selected_list()
         self.initial = self.signature()
+        self.stored_vat = 23
         self.original_lines = [None] * 5
         if row.get("pricing"):
             try:
                 price = json.loads(row["pricing"])
+                self.stored_vat = float(price.get("vat", 23))
                 self.original_lines = [
                     totals(*(part["total"] for part in price["parts"]))[0],
                     line(row["hours_worked"], price["rate"]),
@@ -124,11 +125,13 @@ class RepairEditor(ServicePage):
             return
         if self.signature() != self.initial:
             self.summary_title.configure(text="Preços atuais", text_color=k.GOLD)
+            self.tax_label.configure(text=f"IVA · {self.vat:g}%")
             super().update_total()
             return
         self.summary_title.configure(text="Preço registado", text_color=k.INK)
         # The stored net is authoritative even for old jobs with no itemized snapshot.
-        net, tax, gross = totals(self.original["total"])
+        self.tax_label.configure(text=f"IVA · {self.stored_vat:g}%")
+        net, tax, gross = totals(self.original["total"], vat=self.stored_vat)
         for item, amount in zip(self.costs, self.original_lines + [net, tax]):
             item.configure(text="—" if amount is None else k.money(amount))
         self.total_value_label.configure(text=k.money(gross), text_color=k.INK)
@@ -176,7 +179,7 @@ class RepairEditor(ServicePage):
 
         def save():
             return self.db.update_repair_with_stock_validation(
-                self.original["id"], data, original=self.original, confirmed_net=confirmed
+                self.original["id"], data, original=self.original, confirmed_net=confirmed, expected_vat=self.vat
             )
 
         def finish(ok, error):

@@ -11,7 +11,14 @@ def seed(db):
         if conn.execute("SELECT COUNT(*) FROM clients").fetchone()[0]:
             raise ValueError("A demonstração requer uma base nova.")
     for i, name in enumerate(("Condensador", "Relé", "Fusível", "Conector", "Resistência", "Regulador")):
-        db.add_component(f"DEMO-{i + 1:02}", name, 5 + i, 8 + i, supplier="Fornecedor de teste")
+        db.add_component(
+            f"DEMO-{i + 1:02}",
+            name,
+            5 + i,
+            8 + i,
+            supplier="Fornecedor de teste",
+            preco_compra=round((5 + i) * 0.65, 2),
+        )
     for i in range(32):
         part = i % 6 + 1
         rid = db.add_repair_with_stock_update(

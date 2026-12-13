@@ -9,6 +9,15 @@ from ui import kit as k
 
 # key, title, relative width, minimum available table width
 COLUMNS = {
+    "history": [
+        ("id", "Obra", 11, 0),
+        ("date", "Entrada", 15, 0),
+        ("problem_summary", "Equipamento", 22, 0),
+        ("repair_status", "Progresso", 18, 0),
+        ("payment_status", "Pagamento", 15, 0),
+        ("paid_at", "Pago em", 15, 755),
+        ("total", "Líquido", 13, 0),
+    ],
     "clients": [
         ("id", "Obra", 9, 0),
         ("client", "Cliente", 24, 0),
@@ -217,6 +226,8 @@ class Grid(c.CTkFrame):
                     self.badge(x, y, value or "—", w, value)
                 elif key == "qty" and value < row["minimum"]:
                     self.badge(x, y, str(value) + " un.", w, "Baixo" if value else "Esgotado")
+                elif key in ("date", "paid_at"):
+                    self.text(canvas, x, y, "/".join(value[:10].split("-")[::-1]) if value else "—", w - 4, k.MUTED)
                 elif key in ("total", "price"):
                     self.text(canvas, x, y, k.money(value), w - 2, k.INK, 1)
                 elif key == "id":

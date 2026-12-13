@@ -21,7 +21,14 @@ def totals(*items, vat=23):
     return net, tax, money(net + tax)
 
 
-def freeze(db, conn, repair_id):
+def vat_rate(db):
+    value = quantity(db.get_setting("vat_rate", "23"), "IVA")
+    if value > 100:
+        raise ValueError("IVA superior a 100%.")
+    return value
+
+
+def freeze(db, conn, repair_id, expected_vat=None):
     """Guardar a composição do orçamento na mesma transação que a obra."""
     row = dict(conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone())
     parts = []
@@ -45,7 +52,10 @@ def freeze(db, conn, repair_id):
     )
     rate = float(db.get_setting(key, default))
     electricity = float(db.get_setting("electricity_rate", "0.50"))
-    snapshot = dict(parts=parts, rate=rate, electricity=electricity, vat=23)
+    vat = vat_rate(db)
+    if expected_vat is not None and vat != expected_vat:
+        raise ValueError("O IVA mudou. Reveja o orçamento antes de guardar.")
+    snapshot = dict(parts=parts, rate=rate, electricity=electricity, vat=vat)
     net = totals(
         *(p["total"] for p in parts),
         line(row["hours_worked"], rate),
@@ -77,7 +87,7 @@ def shipping(weight, rules):
     return next((price for limit, price in steps if weight <= limit), steps[-1][1])
 
 
-def estimate(parts, labor, hours, electricity, weight, tests, rates, rules):
+def estimate(parts, labor, hours, electricity, weight, tests, rates, rules, vat=23):
     lines = (
         totals(*(line(n, price) for n, price in parts))[0],
         line(hours, rates[labor]),
@@ -85,7 +95,7 @@ def estimate(parts, labor, hours, electricity, weight, tests, rates, rules):
         shipping(weight, rules),
         line(tests, rates["test"]),
     )
-    return lines + totals(*lines)
+    return lines + totals(*lines, vat=vat)
 
 
 def rates_for(db):

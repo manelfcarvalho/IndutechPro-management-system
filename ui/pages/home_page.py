@@ -3,7 +3,6 @@
 import calendar
 import os
 import sys
-import tkinter as tk
 from collections import defaultdict
 from datetime import datetime, timedelta
 from tkinter import filedialog, messagebox
@@ -12,9 +11,7 @@ import customtkinter as ctk
 
 from ui import kit as k
 from ui.theme import (
-    BORDER,
     BRAND,
-    PANEL_BG,
     PRIMARY,
     SUCCESS,
     TEXT,
@@ -51,13 +48,7 @@ class HomePage(ctk.CTkFrame):
         self.dashboard_data = None
         self.content_frame = None
         self.metrics_frame = None
-        self.charts_frame = None
-        self.money_canvas = None
-        self.profit_canvas = None
-        self._money_draw_after_id = None
-        self._profit_draw_after_id = None
-        self.money_hover_points = []
-        self.profit_hover_points = []
+        self.generation = 0
 
         self.setup_ui()
         self.refresh_data()
@@ -121,20 +112,28 @@ class HomePage(ctk.CTkFrame):
     def refresh_data(self, force=False):
         """Atualiza as metricas e graficos do dashboard."""
 
+        self.generation += 1
+        token = self.generation
         period = self.selected_period
         bounds = self._period_bounds(period)
+
         def db_operation():
             start = bounds["previous_start"]
             end = bounds["end"]
             dates = (start.date().isoformat() if start else "", end.date().isoformat() if end else "9999")
             with self.app.db_manager.get_connection() as conn:
-                repairs = [dict(row) for row in conn.execute(
-                    "SELECT date, paid_at, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
-                    "preco_hora_teste, pricing FROM repairs WHERE (date>=? AND date<?) OR (paid_at>=? AND paid_at<?)", dates * 2)]
+                repairs = [
+                    dict(row)
+                    for row in conn.execute(
+                        "SELECT date, paid_at, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
+                        "preco_hora_teste, pricing FROM repairs WHERE (date>=? AND date<?) OR (paid_at>=? AND paid_at<?)",
+                        dates * 2,
+                    )
+                ]
             return self._build_dashboard_data(repairs, period)
 
         def callback(data, error):
-            if period != self.selected_period:
+            if token != self.generation:
                 return
             if error:
                 print(f"Erro ao carregar dashboard: {str(error)}")
@@ -155,11 +154,16 @@ class HomePage(ctk.CTkFrame):
         previous_received = self._filter_repairs(payments, bounds["previous_start"], bounds["previous_end"])
         current_parts = self._collect_parts(current_repairs)
         previous_parts = self._collect_parts(previous_repairs)
-        component_ids = sorted({ref for ref, _qty in [*current_parts, *previous_parts, *self._collect_parts(received)]
-                                if isinstance(ref, int)})
+        component_ids = sorted(
+            {
+                ref
+                for ref, _qty in [*current_parts, *previous_parts, *self._collect_parts(received)]
+                if isinstance(ref, int)
+            }
+        )
         components = {}
         for i in range(0, len(component_ids), 500):
-            components.update(self.app.db_manager.get_components_by_ids(component_ids[i:i+500]))
+            components.update(self.app.db_manager.get_components_by_ids(component_ids[i : i + 500]))
         labor_rates = self._load_labor_rates()
 
         parts_by_label = defaultdict(int)
@@ -192,28 +196,28 @@ class HomePage(ctk.CTkFrame):
                 {
                     "title": "Reparações",
                     "value": str(repairs_count),
-                    "detail": "folhas criadas",
+                    "detail": "obras criadas",
                     "delta": self._delta_text(repairs_count, previous_count, bounds["has_previous"]),
                     "color": PRIMARY,
                 },
                 {
                     "title": "Pago sem IVA",
                     "value": self._format_currency(revenue),
-                    "detail": "reparações pagas",
+                    "detail": "recebimentos",
                     "delta": self._delta_text(revenue, previous_revenue, bounds["has_previous"]),
                     "color": SUCCESS,
                 },
                 {
-                    "title": "Componentes usados",
+                    "title": "Peças utilizadas",
                     "value": str(used_parts_qty),
-                    "detail": "unidades consumidas",
+                    "detail": "unidades",
                     "delta": self._delta_text(used_parts_qty, previous_parts_qty, bounds["has_previous"]),
                     "color": WARNING,
                 },
                 {
                     "title": "Por pagar",
                     "value": str(unpaid_repairs),
-                    "detail": "reparações não pagas",
+                    "detail": "obras",
                     "delta": self._delta_text(unpaid_repairs, previous_unpaid_repairs, bounds["has_previous"]),
                     "color": BRAND,
                 },
@@ -243,7 +247,7 @@ class HomePage(ctk.CTkFrame):
 
         hint_label = ctk.CTkLabel(
             summary_bar,
-            text="Face ao período anterior",
+            text="Face ao período anterior" if data["period"] != "all" else "Histórico completo",
             font=font(11),
             text_color=TEXT_SUBTLE,
             anchor="e",
@@ -252,537 +256,35 @@ class HomePage(ctk.CTkFrame):
 
         self.metrics_frame = ctk.CTkFrame(self.content_frame, fg_color="transparent")
         self.metrics_frame.pack(fill="x", pady=(0, 14))
-        self.metric_cards = [
-            self._create_metric_card(self.metrics_frame, metric)
-            for metric in data["metrics"]
-        ]
+        self.metric_cards = [self._create_metric_card(self.metrics_frame, metric) for metric in data["metrics"]]
         self._arrange_metric_cards()
         self.metrics_frame.bind("<Configure>", lambda _event: self._arrange_metric_cards())
 
-        self.charts_frame = ctk.CTkFrame(self.content_frame, fg_color="transparent")
-        self.charts_frame.pack(fill="both", expand=True)
+        from ui.finance import Finance
 
-        profit_panel = self._create_chart_panel(
-            self.charts_frame,
-            title="Margem estimada",
-            subtitle="Recebimentos líquidos menos custo das peças",
-        )
-        self.profit_canvas = self._create_canvas(profit_panel)
-        self.profit_canvas.bind("<Configure>", lambda _event: self._schedule_profit_chart())
-        self.profit_canvas.bind("<Motion>", self._on_profit_motion)
-        self.profit_canvas.bind("<Leave>", lambda _event: self._clear_chart_hover(self.profit_canvas))
-
-        money_panel = self._create_chart_panel(
-            self.charts_frame,
-            title="Pago sem IVA",
-            subtitle="Recebimentos · obras antigas pela data de criação",
-        )
-        self.money_canvas = self._create_canvas(money_panel)
-        self.money_canvas.bind("<Configure>", lambda _event: self._schedule_money_chart())
-        self.money_canvas.bind("<Motion>", self._on_money_motion)
-        self.money_canvas.bind("<Leave>", lambda _event: self._clear_chart_hover(self.money_canvas))
-
-        self.chart_panels = [profit_panel, money_panel]
-        self._arrange_chart_panels()
-        self.charts_frame.bind("<Configure>", lambda _event: self._arrange_chart_panels())
-
-        self._schedule_profit_chart()
-        self._schedule_money_chart()
+        chart = Finance(self.content_frame, data)
+        chart.pack(fill="x", padx=5)
 
     def _create_metric_card(self, parent, metric):
-        card = ctk.CTkFrame(
-            parent,
-            height=132,
-            fg_color="#1f2227",
-            corner_radius=14,
-            border_width=1,
-            border_color="#2b3138",
-        )
-        card.grid_propagate(False)
-        card.grid_columnconfigure(0, weight=1)
-
-        title_label = ctk.CTkLabel(
-            card,
-            text=metric["title"],
-            font=font(12, "bold"),
-            text_color=TEXT_MUTED,
-            anchor="w",
-        )
-        title_label.grid(row=0, column=0, sticky="ew", padx=16, pady=(16, 0))
-
-        if metric.get("delta"):
-            delta_text, role = metric["delta"]
-            delta_badge = self._create_delta_badge(card, delta_text, role)
-            delta_badge.grid(row=0, column=1, sticky="e", padx=(8, 14), pady=(14, 0))
-
-        value_label = ctk.CTkLabel(
-            card,
-            text=metric["value"],
-            font=font(25, "bold"),
-            text_color=TEXT,
-            anchor="w",
-        )
-        value_label.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16, pady=(10, 0))
-
-        detail_label = ctk.CTkLabel(
-            card,
-            text=metric["detail"],
-            font=font(11),
-            text_color=TEXT_SUBTLE,
-            anchor="w",
-        )
-        detail_label.grid(row=2, column=0, columnspan=2, sticky="ew", padx=16, pady=(7, 16))
-
+        card = k.card(parent)
+        k.label(card, metric["title"], 12, k.MUTED, True).pack(anchor="w", padx=12, pady=(11, 4))
+        k.label(card, metric["value"], 19 if len(metric["value"]) < 12 else 15, k.INK, True).pack(anchor="w", padx=12)
+        foot = k.frame(card)
+        foot.pack(fill="x", padx=12, pady=(4, 10))
+        if metric["delta"]:
+            text, role = metric["delta"]
+            k.label(foot, text, 11, {"up": k.GREEN, "down": k.RED}.get(role, k.MUTED), True).pack(side="right")
+        k.label(foot, metric["detail"], 11, k.MUTED).pack(side="left")
         return card
 
     def _arrange_metric_cards(self):
-        if not self.metrics_frame or not self.metric_cards:
-            return
-
-        width = max(self.metrics_frame.winfo_width(), 1)
-        columns = 2 if width < 980 else 4
-        for widget in self.metric_cards:
-            widget.grid_forget()
-        for index, card in enumerate(self.metric_cards):
-            row = index // columns
-            col = index % columns
-            card.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
+        columns = 4 if self.metrics_frame.winfo_width() / self._get_widget_scaling() >= 810 else 2
         for col in range(4):
-            self.metrics_frame.grid_columnconfigure(col, weight=1 if col < columns else 0, uniform="metrics" if col < columns else "")
-
-    def _create_chart_panel(self, parent, title, subtitle):
-        panel = ctk.CTkFrame(
-            parent,
-            height=370,
-            fg_color=PANEL_BG,
-            corner_radius=12,
-            border_width=1,
-            border_color=BORDER,
-        )
-
-        header = ctk.CTkFrame(panel, fg_color="transparent")
-        header.pack(fill="x", padx=16, pady=(14, 8))
-
-        title_label = ctk.CTkLabel(
-            header,
-            text=title,
-            font=font(17, "bold"),
-            text_color=TEXT,
-            anchor="w",
-        )
-        title_label.pack(fill="x")
-
-        subtitle_label = ctk.CTkLabel(
-            header,
-            text=subtitle,
-            font=font(11),
-            text_color=TEXT_SUBTLE,
-            anchor="w",
-        )
-        subtitle_label.pack(fill="x", pady=(2, 0))
-
-        return panel
-
-    def _create_canvas(self, parent):
-        canvas = tk.Canvas(
-            parent,
-            height=290,
-            bg=PANEL_BG,
-            bd=0,
-            highlightthickness=0,
-            relief="flat",
-        )
-        canvas.pack(fill="both", expand=True, padx=14, pady=(0, 14))
-        return canvas
-
-    def _arrange_chart_panels(self):
-        if not getattr(self, "chart_panels", None) or not self.charts_frame:
-            return
-
-        width = max(self.charts_frame.winfo_width(), 1)
-        stacked = width < 960
-        for panel in self.chart_panels:
-            panel.grid_forget()
-
-        if stacked:
-            self.charts_frame.grid_columnconfigure(0, weight=1, uniform="")
-            self.charts_frame.grid_columnconfigure(1, weight=0, uniform="")
-            self.chart_panels[0].grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
-            self.chart_panels[1].grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
-        else:
-            for col in range(2):
-                self.charts_frame.grid_columnconfigure(col, weight=1, uniform="charts")
-            self.chart_panels[0].grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
-            self.chart_panels[1].grid(row=0, column=1, sticky="nsew", padx=6, pady=6)
-
-        self.charts_frame.grid_rowconfigure(0, weight=1)
-        self.charts_frame.grid_rowconfigure(1, weight=1 if stacked else 0)
-
-    def _schedule_money_chart(self):
-        if self._money_draw_after_id:
-            self.after_cancel(self._money_draw_after_id)
-        self._money_draw_after_id = self.after(80, self._draw_money_chart)
-
-    def _schedule_profit_chart(self):
-        if self._profit_draw_after_id:
-            self.after_cancel(self._profit_draw_after_id)
-        self._profit_draw_after_id = self.after(80, self._draw_profit_chart)
-
-    def _draw_money_chart(self):
-        self._money_draw_after_id = None
-        if not self.money_canvas or not self.dashboard_data:
-            return
-        series = self.dashboard_data.get("money_series", [])
-        canvas = self.money_canvas
-        self.money_hover_points = []
-        canvas.delete("all")
-        width = max(canvas.winfo_width(), 1)
-        height = max(canvas.winfo_height(), 1)
-        if width < 80 or height < 80:
-            return
-
-        self._draw_empty_chart_base(canvas, width, height)
-        if not series or max(value for _label, value in series) <= 0:
-            self._draw_empty_state(canvas, width, height, "Sem dinheiro pago neste periodo")
-            return
-
-        left, top, right, bottom = 54, 22, 22, 36
-        chart_w = width - left - right
-        chart_h = height - top - bottom
-        max_value = max(value for _label, value in series) or 1
-        y_max = max_value * 1.18
-
-        for step in range(5):
-            y = top + (chart_h * step / 4)
-            canvas.create_line(left, y, width - right, y, fill="#30343b", width=1, dash=(2, 5))
-            value = y_max * (1 - step / 4)
-            canvas.create_text(
-                left - 8,
-                y,
-                text=self._short_money(value),
-                fill="#8f949c",
-                font=k.canvas_font(9),
-                anchor="e",
+            self.metrics_frame.grid_columnconfigure(
+                col, weight=int(col < columns), uniform="stats" if col < columns else ""
             )
-
-        point_count = len(series)
-        slot = chart_w / max(point_count - 1, 1)
-        points = []
-        non_zero_points = [(index, value) for index, (_label, value) in enumerate(series) if value > 0]
-
-        for index, (label, value) in enumerate(series):
-            x_center = left + slot * index if point_count > 1 else left + chart_w / 2
-            ratio = value / y_max
-            y_point = top + chart_h * (1 - ratio)
-            points.append((x_center, y_point))
-
-            if point_count > 1:
-                canvas.create_line(x_center, top, x_center, top + chart_h, fill="#252b33", width=1, dash=(2, 5))
-
-            if point_count <= 12 or index % max(1, point_count // 8) == 0:
-                canvas.create_text(
-                    x_center,
-                    height - 14,
-                    text=label,
-                    fill="#9aa0a8",
-                    font=k.canvas_font(9),
-                    anchor="n",
-                )
-
-        baseline = top + chart_h
-        if len(non_zero_points) <= 1:
-            zero_line_y = baseline
-            canvas.create_line(left, zero_line_y, width - right, zero_line_y, fill="#3a414b", width=1)
-            if non_zero_points:
-                best_index, best_value = non_zero_points[0]
-                best_label = series[best_index][0]
-                point_x, point_y = points[best_index]
-                bar_width = max(18, min(36, chart_w / max(point_count, 1) * 0.34))
-                self._draw_vertical_gradient_bar(
-                    canvas,
-                    point_x - bar_width / 2,
-                    point_y,
-                    point_x + bar_width / 2,
-                    baseline,
-                    "#9ec5ff",
-                    "#2563eb",
-                )
-                canvas.create_oval(point_x - 4, point_y - 4, point_x + 4, point_y + 4, fill="#7fb0ff", outline="#dceaff", width=2)
-                self._store_hover_point(self.money_hover_points, point_x, point_y, best_value)
-            return
-
-        if len(points) > 1:
-            area_points = [(left, top + chart_h), *points, (width - right, top + chart_h)]
-            canvas.create_polygon(
-                *[coord for point in area_points for coord in point],
-                fill="#182f4c",
-                outline="",
-            )
-
-            smooth_points = []
-            for point in points:
-                smooth_points.extend(point)
-            canvas.create_line(*smooth_points, fill="#69a2ff", width=3, smooth=False)
-
-            best_index, (best_label, best_value) = max(enumerate(series), key=lambda item: item[1][1])
-            point_x, point_y = points[best_index]
-            canvas.create_oval(point_x - 4, point_y - 4, point_x + 4, point_y + 4, fill="#4f8cff", outline="#dceaff", width=2)
-            for point_index, (_label, value) in enumerate(series):
-                self._store_hover_point(self.money_hover_points, points[point_index][0], points[point_index][1], value)
-        elif points:
-            point_x, point_y = points[0]
-            canvas.create_oval(point_x - 5, point_y - 5, point_x + 5, point_y + 5, fill="#4f8cff", outline="")
-            self._store_hover_point(self.money_hover_points, point_x, point_y, series[0][1])
-
-    def _draw_profit_chart(self):
-        self._profit_draw_after_id = None
-        if not self.profit_canvas or not self.dashboard_data:
-            return
-        series = self.dashboard_data.get("profit_series", [])
-        canvas = self.profit_canvas
-        self.profit_hover_points = []
-        canvas.delete("all")
-        width = max(canvas.winfo_width(), 1)
-        height = max(canvas.winfo_height(), 1)
-        if width < 80 or height < 80:
-            return
-
-        self._draw_empty_chart_base(canvas, width, height)
-        if not series or max(value for _label, value in series) <= 0:
-            self._draw_empty_state(canvas, width, height, "Sem lucro pago neste periodo")
-            return
-
-        left, top, right, bottom = 48, 24, 20, 52
-        chart_w = width - left - right
-        chart_h = height - top - bottom
-        max_value = max(value for _label, value in series) or 1
-        y_max = max_value * 1.18
-
-        for step in range(4):
-            y = top + chart_h * step / 3
-            value = y_max * (1 - step / 3)
-            canvas.create_line(left, y, width - right, y, fill="#30343b", width=1, dash=(2, 5))
-            canvas.create_text(
-                left - 8,
-                y,
-                text=self._short_money(value),
-                fill="#8f949c",
-                font=k.canvas_font(9),
-                anchor="e",
-            )
-
-        point_count = len(series)
-        slot = chart_w / max(point_count - 1, 1)
-        points = []
-        for index, (label, value) in enumerate(series):
-            x_center = left + slot * index if point_count > 1 else left + chart_w / 2
-            ratio = value / y_max
-            y_point = top + chart_h * (1 - ratio)
-            points.append((x_center, y_point))
-            if point_count > 1:
-                canvas.create_line(x_center, top, x_center, top + chart_h, fill="#252b33", width=1, dash=(2, 5))
-            if point_count <= 12 or index % max(1, point_count // 8) == 0:
-                canvas.create_text(
-                    x_center,
-                    height - 18,
-                    text=label,
-                    fill="#9aa0a8",
-                    font=k.canvas_font(9),
-                    anchor="n",
-                )
-
-        baseline = top + chart_h
-        non_zero_points = [(index, value) for index, (_label, value) in enumerate(series) if value > 0]
-        if len(non_zero_points) <= 1:
-            canvas.create_line(left, baseline, width - right, baseline, fill="#3a414b", width=1)
-            if non_zero_points:
-                point_index, value = non_zero_points[0]
-                point_x, point_y = points[point_index]
-                bar_width = max(18, min(36, chart_w / max(point_count, 1) * 0.34))
-                self._draw_vertical_gradient_bar(
-                    canvas,
-                    point_x - bar_width / 2,
-                    point_y,
-                    point_x + bar_width / 2,
-                    baseline,
-                    "#c7f9dc",
-                    "#16a34a",
-                )
-                canvas.create_oval(point_x - 4, point_y - 4, point_x + 4, point_y + 4, fill="#86efac", outline="#dcfce7", width=2)
-                self._store_hover_point(self.profit_hover_points, point_x, point_y, value)
-            return
-
-        area_points = [(left, baseline), *points, (width - right, baseline)]
-        canvas.create_polygon(
-            *[coord for point in area_points for coord in point],
-            fill="#123522",
-            outline="",
-        )
-        smooth_points = []
-        for point in points:
-            smooth_points.extend(point)
-        canvas.create_line(*smooth_points, fill="#5ee68b", width=3, smooth=False)
-        for index, (_label, value) in enumerate(series):
-            x, y = points[index]
-            self._store_hover_point(self.profit_hover_points, x, y, value)
-        best_index, (_best_label, _best_value) = max(enumerate(series), key=lambda item: item[1][1])
-        best_x, best_y = points[best_index]
-        canvas.create_oval(best_x - 4, best_y - 4, best_x + 4, best_y + 4, fill="#86efac", outline="#dcfce7", width=2)
-
-    def _create_delta_badge(self, parent, text, role):
-        width = max(76, min(104, 34 + len(str(text)) * 7))
-        height = 26
-        canvas = tk.Canvas(
-            parent,
-            width=width,
-            height=height,
-            bg="#1f2227",
-            bd=0,
-            highlightthickness=0,
-            relief="flat",
-        )
-
-        def draw(_event=None):
-            self._draw_delta_badge(canvas, width, height, text, role)
-
-        canvas.after_idle(draw)
-        return canvas
-
-    def _draw_delta_badge(self, canvas, width, height, text, role):
-        canvas.delete("all")
-        if role == "up":
-            start_color, end_color, text_color = "#203732", "#203732", k.GREEN
-        elif role == "down":
-            start_color, end_color, text_color = "#40292E", "#40292E", k.RED
-        else:
-            start_color, end_color, text_color = "#303640", "#252b33", TEXT_SUBTLE
-
-        radius = height / 2
-        for x in range(width):
-            color = self._mix_hex(start_color, end_color, x / max(width - 1, 1))
-            y0 = 0
-            y1 = height
-            if x < radius:
-                dx = radius - x
-                offset = radius - (radius * radius - dx * dx) ** 0.5
-                y0 = offset
-                y1 = height - offset
-            elif x > width - radius:
-                dx = x - (width - radius)
-                offset = radius - (radius * radius - dx * dx) ** 0.5
-                y0 = offset
-                y1 = height - offset
-            canvas.create_line(x, y0, x, y1, fill=color)
-
-        canvas.create_text(
-            width / 2,
-            height / 2,
-            text=text,
-            fill=text_color,
-            font=k.canvas_font(9, True),
-            anchor="center",
-        )
-
-    def _draw_vertical_gradient_bar(self, canvas, x0, y0, x1, y1, start_color, end_color):
-        y0 = max(y0, 0)
-        y1 = max(y1, y0 + 1)
-        height = max(int(y1 - y0), 1)
-        for offset in range(height):
-            ratio = offset / max(height - 1, 1)
-            color = self._mix_hex(start_color, end_color, ratio)
-            y = y0 + offset
-            canvas.create_line(x0, y, x1, y, fill=color)
-
-    def _draw_tooltip(self, canvas, point_x, point_y, text, left_limit, right_limit, top_limit):
-        bubble_w = max(92, len(text) * 7)
-        bubble_h = 28
-        bubble_x = min(max(point_x - bubble_w / 2, left_limit), right_limit - bubble_w)
-        bubble_y = max(top_limit + 6, point_y - 42)
-        canvas.create_rectangle(
-            bubble_x,
-            bubble_y,
-            bubble_x + bubble_w,
-            bubble_y + bubble_h,
-            fill="#f6f8fb",
-            outline="",
-            tags=("hover",),
-        )
-        canvas.create_text(
-            bubble_x + bubble_w / 2,
-            bubble_y + bubble_h / 2,
-            text=text,
-            fill="#111827",
-            font=k.canvas_font(9, True),
-            tags=("hover",),
-        )
-
-    def _store_hover_point(self, points, x, y, value):
-        points.append({"x": x, "y": y, "value": value})
-
-    def _on_money_motion(self, event):
-        self._show_chart_hover(self.money_canvas, self.money_hover_points, event)
-
-    def _on_profit_motion(self, event):
-        self._show_chart_hover(self.profit_canvas, self.profit_hover_points, event)
-
-    def _show_chart_hover(self, canvas, points, event):
-        if not canvas or not points:
-            return
-        nearest = min(points, key=lambda point: abs(point["x"] - event.x))
-        if abs(nearest["x"] - event.x) > 24:
-            self._clear_chart_hover(canvas)
-            return
-
-        self._clear_chart_hover(canvas)
-        width = max(canvas.winfo_width(), 1)
-        height = max(canvas.winfo_height(), 1)
-        top_limit = 22
-        canvas.create_line(
-            nearest["x"],
-            top_limit,
-            nearest["x"],
-            height - 36,
-            fill="#d7dde6",
-            width=1,
-            dash=(3, 4),
-            tags=("hover",),
-        )
-        canvas.create_oval(
-            nearest["x"] - 4,
-            nearest["y"] - 4,
-            nearest["x"] + 4,
-            nearest["y"] + 4,
-            fill="#f8fafc",
-            outline="#69a2ff",
-            width=2,
-            tags=("hover",),
-        )
-        self._draw_tooltip(
-            canvas,
-            nearest["x"],
-            nearest["y"],
-            self._format_currency(nearest["value"]),
-            54,
-            width - 22,
-            top_limit,
-        )
-
-    def _clear_chart_hover(self, canvas):
-        if canvas:
-            canvas.delete("hover")
-
-    def _draw_empty_chart_base(self, canvas, width, height):
-        canvas.create_rectangle(0, 0, width, height, fill=PANEL_BG, outline="")
-
-    def _draw_empty_state(self, canvas, width, height, text):
-        canvas.create_text(
-            width / 2,
-            height / 2,
-            text=text,
-            fill=TEXT_SUBTLE,
-            font=k.canvas_font(11, True),
-            anchor="center",
-        )
+        for i, card in enumerate(self.metric_cards):
+            card.grid(row=i // columns, column=i % columns, padx=5, pady=4, sticky="nsew")
 
     def _period_bounds(self, period):
         now = datetime.now()
@@ -939,6 +441,7 @@ class HomePage(ctk.CTkFrame):
     def _repair_profit(self, repair, components, labor_rates):
         if repair.get("pricing"):
             import json
+
             items = json.loads(repair["pricing"])["parts"]
             return self._safe_float(repair["total"]) - sum(i["cost"] * i["qty"] for i in items)
         cost = 0.0
@@ -984,20 +487,6 @@ class HomePage(ctk.CTkFrame):
             return (f"- {abs(delta):.0f}%", role)
         return ("0%", role)
 
-    def _hex_to_rgb(self, color):
-        color = color.lstrip("#")
-        return tuple(int(color[index:index + 2], 16) for index in (0, 2, 4))
-
-    def _rgb_to_hex(self, rgb):
-        return "#" + "".join(f"{max(0, min(255, int(channel))):02x}" for channel in rgb)
-
-    def _mix_hex(self, start_color, end_color, ratio):
-        ratio = max(0.0, min(1.0, ratio))
-        start = self._hex_to_rgb(start_color)
-        end = self._hex_to_rgb(end_color)
-        mixed = tuple(start[index] + (end[index] - start[index]) * ratio for index in range(3))
-        return self._rgb_to_hex(mixed)
-
     def _safe_float(self, value):
         try:
             return float(value or 0)
@@ -1007,15 +496,6 @@ class HomePage(ctk.CTkFrame):
     def _format_currency(self, value):
         return f"{value:,.2f} €".replace(",", " ").replace(".", ",")
 
-    def _short_money(self, value):
-        if value >= 1000:
-            return f"{value / 1000:.1f}k"
-        return f"{value:.0f}"
-
-    def _truncate(self, text, limit):
-        text = str(text)
-        return text if len(text) <= limit else f"{text[: limit - 3]}..."
-
     def _add_month(self, value, offset=1):
         month = value.month - 1 + offset
         year = value.year + month // 12
@@ -1023,13 +503,11 @@ class HomePage(ctk.CTkFrame):
         day = min(value.day, calendar.monthrange(year, month)[1])
         return value.replace(year=year, month=month, day=day)
 
-    def _format_today_label(self):
-        now = datetime.now()
-        weekday = self.WEEKDAYS[now.weekday()]
-        return f"{weekday}, {now.strftime('%d/%m/%Y')}"
-
     def restore_backup(self):
         """Restaura a base de dados a partir de um ficheiro de backup."""
+        if self.app.backing_up:
+            messagebox.showinfo("Cópia em curso", "Aguarde a conclusão da cópia antes de restaurar.")
+            return
         if getattr(self.app, "testing", False):
             messagebox.showinfo("Demonstração", "Restauro desativado na demonstração.")
             return
@@ -1060,8 +538,11 @@ class HomePage(ctk.CTkFrame):
             )
 
             from database.recovery import inspect_backup
+
             counts = inspect_backup(backup_file)
-            confirm_message += f"\n{counts[0]} clientes · {counts[1]} obras · {counts[2]} peças\nSó serão repostos os dados SQLite."
+            confirm_message += (
+                f"\n{counts[0]} clientes · {counts[1]} obras · {counts[2]} peças\nSó serão repostos os dados SQLite."
+            )
             if not messagebox.askyesno("Confirmar Restauro", confirm_message):
                 return
 
@@ -1091,15 +572,20 @@ class HomePage(ctk.CTkFrame):
                         os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
                         "main.py",
                     )
-                    subprocess.Popen([python] if getattr(sys, "frozen", False) else [python, script],
-                                     env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
+                    subprocess.Popen(
+                        [python] if getattr(sys, "frozen", False) else [python, script],
+                        env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"),
+                    )
                     sys.exit(0)
                 else:
                     messagebox.showerror("Erro", self.app.db_manager.backup_error)
 
             from ui.utils import run_db_operation_with_loading
+
             self.app.restoring = True
-            run_db_operation_with_loading(self.app.root, self.app.root, db_operation, callback, "A restaurar a base…", show_after_ms=0)
+            run_db_operation_with_loading(
+                self.app.root, self.app.root, db_operation, callback, "A restaurar a base…", show_after_ms=0
+            )
 
         except Exception as e:
             messagebox.showerror("Erro", f"Erro inesperado ao restaurar backup:\n\n{str(e)}")

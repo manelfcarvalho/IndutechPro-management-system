@@ -52,7 +52,6 @@ def backup(db, full=False):
                 if src.is_dir():
                     shutil.copytree(src, folder / "assets" / name)
     db.last_backup = str(target)
-    db._clean_old_backups(str(base / "backups"))
     return target
 
 
@@ -88,3 +87,71 @@ def restore(db, path, expected=None):
 def abort_busy(status, remaining, total):
     if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
         raise RuntimeError("Feche os outros postos antes do restauro.")
+
+
+def backup_folder(db):
+    base = Path(db.db_path).parent
+    return (base.parent if base.name == "database" else base) / "backups"
+
+
+def managed_files(db):
+    import re
+
+    folder = backup_folder(db) / "automaticas"
+    if folder.is_symlink():
+        raise ValueError("A pasta de cópias automáticas é uma ligação.")
+    return sorted(
+        (
+            p
+            for p in folder.glob("backup_loja_*.db")
+            if not p.is_symlink()
+            and p.is_file()
+            and re.fullmatch(r"backup_loja_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d-\d{6}\.db", p.name)
+        ),
+        reverse=True,
+    )
+
+
+def usage(db):
+    files = managed_files(db)
+    return len(files), sum(f.stat().st_size for f in files), files[0].stat().st_mtime if files else None
+
+
+def automatic(db):
+    """Only rotate verified automatic copies. Never prune manual or pre-upgrade backups."""
+    from database.preferences import BACKUPS, read
+
+    limits = read(db, BACKUPS)
+    count = max(1, int(limits["backup_count"]))
+    budget = max(1, int(limits["backup_mib"])) * 1024**2
+    folder = backup_folder(db) / "automaticas"
+    if folder.is_symlink():
+        raise ValueError("Verifique a pasta de cópias automáticas.")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / datetime.now().strftime("backup_loja_%Y-%m-%d_%H-%M-%S-%f.db")
+    with TemporaryDirectory(dir=folder) as temp:
+        stage = Path(temp) / "copy.db"
+        # Separate SQLite reader so the backup and integrity check do not lock the UI connection.
+        with (
+            closing(sqlite3.connect(Path(db.db_path).resolve().as_uri() + "?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(stage)) as dest,
+        ):
+            src.backup(dest, pages=256)
+            dest.execute("PRAGMA journal_mode=DELETE")
+            counts = validate(dest)
+        stage.replace(target)
+    db.last_backup = str(target)
+    if not any(counts[:3]):
+        return target
+    remaining = budget - target.stat().st_size
+    kept = 1
+    for old in managed_files(db):
+        if old == target:
+            continue
+        size = old.stat().st_size
+        if kept < count and remaining >= size:
+            remaining -= size
+            kept += 1
+        else:
+            old.unlink()
+    return target

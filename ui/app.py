@@ -18,6 +18,8 @@ from ui.pages.service_page import ServicePage
 from ui.pages.stock_page import StockPage
 from ui.utils import resource_path, run_db_operation
 from ui.workshop import data_menu
+from ui.settings import show_settings
+from database import recovery
 from version import VERSION
 
 NAV = {
@@ -47,6 +49,9 @@ class IndutechproApp:
         self.nav = {}
         self.current_page_name = None
         self.testing = False
+        self.backup_timer = None
+        self.backing_up = False
+        self.backup_error = None
         self.restoring = False
         self.root.grid_rowconfigure(1, weight=1)
         self.root.grid_columnconfigure(1, weight=1)
@@ -60,6 +65,7 @@ class IndutechproApp:
         try:
             self.db_manager = DatabaseManager()
             self.show_page("home")
+            self.schedule_backup()
             if self.testing:
                 self.environment.configure(text="●   Demonstração", text_color=k.GOLD)
             elif getattr(sys, "frozen", False):
@@ -98,7 +104,7 @@ class IndutechproApp:
         for title, mark, fn in [
             ("Atualizações", "update", self.update),
             ("Dados e cópias", "archive", lambda: data_menu(self.page("reports"))),
-            ("Preços e tarifas", "settings", lambda: self.page("service").open_cost_settings()),
+            ("Definições", "settings", lambda: show_settings(self)),
         ]:
             k.button(side, " " + title, fn, "quiet", mark, anchor="w").pack(side="bottom", fill="x", padx=11, pady=1)
 
@@ -247,15 +253,45 @@ class IndutechproApp:
         else:
             check(self)
 
+    def schedule_backup(self):
+        if self.backup_timer:
+            self.root.after_cancel(self.backup_timer)
+        try:
+            hours = min(168, max(1, int(self.db_manager.get_setting("backup_hours", "4"))))
+        except ValueError:
+            hours = 4
+        self.backup_timer = self.root.after(hours * 3600000, self.periodic_backup)
+
+    def periodic_backup(self):
+        self.backup_timer = None
+        if self.restoring or self.backing_up:
+            self.schedule_backup()
+            return
+        self.backing_up = True
+
+        def done(path, error):
+            self.backing_up = False
+            self.backup_error = str(error) if error else None
+            self.schedule_backup()
+            if error:
+                messagebox.showwarning("Falha na cópia automática", str(error), parent=self.root)
+
+        run_db_operation(self.root, lambda: recovery.automatic(self.db_manager), done)
+
     def on_closing(self):
         if self.restoring or getattr(self.pages.get("service"), "saving", False):
+            return
+        if self.backing_up:
+            self.root.after(500, self.on_closing)
             return
         if hasattr(self, "db_manager"):
             if "service" in self.pages and not self.pages["service"].save_draft():
                 if not messagebox.askyesno("Rascunho", "Não foi possível guardar o rascunho. Fechar?"):
                     return
-            if not self.db_manager.create_backup():
-                if not messagebox.askyesno("Falha na cópia", self.db_manager.backup_error + "\nFechar sem cópia?"):
+            try:
+                recovery.automatic(self.db_manager)
+            except Exception as error:
+                if not messagebox.askyesno("Falha na cópia", str(error) + "\nFechar sem cópia?"):
                     return
             self.db_manager.close_connection()
         self.root.destroy()

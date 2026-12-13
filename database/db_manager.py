@@ -9,7 +9,7 @@ from database import pricing, recovery
 import threading
 import re
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import TYPE_CHECKING, List, Optional, Dict, Any
 from contextlib import contextmanager
 
@@ -1079,7 +1079,7 @@ class DatabaseManager(ClientOperationsMixin):
         warranty_number: str = "",
         horas_teste: float = 0.0,
         preco_hora_teste: float = 0.0,
-        selected_client_id=None, due_date=None, warranty_until=None, clear_draft=False,
+        selected_client_id=None, due_date=None, warranty_until=None, clear_draft=False, expected_vat=None,
     ) -> int:
         """
         Cria/atualiza o cliente, regista a reparacao e abate stock numa unica transacao.
@@ -1151,7 +1151,7 @@ class DatabaseManager(ClientOperationsMixin):
             repair_id = cursor.lastrowid
             conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
             conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Obra #{repair_id}", start_movement))
-            net = pricing.freeze(self, conn, repair_id)
+            net = pricing.freeze(self, conn, repair_id, expected_vat)
             if clear_draft and net != pricing.money(total):
                 raise ValueError("Os preços mudaram. Atualize as peças antes de guardar.")
             if clear_draft:
@@ -1226,7 +1226,7 @@ class DatabaseManager(ClientOperationsMixin):
             conn.commit()
             return cursor.rowcount > 0
     
-    def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any], *, original=None, confirmed_net=None) -> bool:
+    def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any], *, original=None, confirmed_net=None, expected_vat=None) -> bool:
         """
         Atualiza dados de uma reparação com validação de stock
         
@@ -1352,7 +1352,7 @@ class DatabaseManager(ClientOperationsMixin):
                 cursor.execute(sql, values)
                 if {"used_parts","hours_worked","labor_type","electricity_hours","transport_cost",
                     "horas_teste","preco_hora_teste"} & new_data_dict.keys():
-                    net = pricing.freeze(self, conn, repair_id)
+                    net = pricing.freeze(self, conn, repair_id, expected_vat)
                     if confirmed_net is not None and net != confirmed_net:
                         raise ValueError("O preço mudou. Reabra a obra para rever o orçamento.")
                 conn.commit()
@@ -2614,44 +2614,6 @@ class DatabaseManager(ClientOperationsMixin):
             self.backup_error = str(exc)
             return False
 
-    def _clean_old_backups(self, backups_dir: str, days: int = 30):
-        """
-        Remove backups mais antigos que o número de dias especificado
-        
-        Args:
-            backups_dir: Diretório onde estão os backups
-            days: Número de dias para manter (padrão: 30)
-        """
-        try:
-            if not os.path.exists(backups_dir):
-                return
-            
-            cutoff_date = datetime.now() - timedelta(days=days)
-            deleted_count = 0
-            
-            for filename in os.listdir(backups_dir):
-                if not filename.startswith("backup_loja_") or not filename.endswith(".db"):
-                    continue
-                
-                file_path = os.path.join(backups_dir, filename)
-                
-                # Obter data de modificação do ficheiro
-                file_mtime = datetime.fromtimestamp(os.path.getmtime(file_path))
-                
-                # Se ficheiro é mais antigo que cutoff_date, apagar
-                if file_mtime < cutoff_date:
-                    try:
-                        os.remove(file_path)
-                        deleted_count += 1
-                    except Exception:
-                        pass  # Ignorar erros ao apagar ficheiros individuais
-            
-            if deleted_count > 0:
-                print(f"Limpeza: {deleted_count} backup(s) antigo(s) removido(s)")
-        
-        except Exception:
-            pass  # Ignorar erros na limpeza
-    
     def restore_backup(self, backup_file_path, expected=None):
         try:
             recovery.restore(self, backup_file_path, expected)
