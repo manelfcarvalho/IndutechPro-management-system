@@ -2146,6 +2146,8 @@ class ClientsPage(ctk.CTkFrame):
             menu.update_idletasks()
             x = progress_button.winfo_rootx() - menu.winfo_width() + progress_button.winfo_width()
             y = progress_button.winfo_rooty() + progress_button.winfo_height() + 4
+            if y + menu.winfo_height() > menu.winfo_screenheight() - 40:
+                y -= menu.winfo_height() + 42
             menu.geometry(f"+{max(0, x)}+{max(0, y)}")
             menu.deiconify()
             menu.focus_force()
@@ -2451,6 +2453,8 @@ class ClientsPage(ctk.CTkFrame):
             menu.update_idletasks()
             x = action_button_menu.winfo_rootx() - menu.winfo_width() + action_button_menu.winfo_width()
             y = action_button_menu.winfo_rooty() + action_button_menu.winfo_height() + 4
+            if y + menu.winfo_height() > menu.winfo_screenheight() - 40:
+                y -= menu.winfo_height() + 42
             menu.geometry(f"+{max(0, x)}+{max(0, y)}")
             menu.deiconify()
             menu.focus_force()

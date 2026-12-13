@@ -5,6 +5,12 @@ Aplicacao desktop para gestao de reparacoes, clientes, stock, folha de obra/PDF,
 O projeto foi organizado para uso real em empresa: o codigo pode evoluir sem obrigar a recriar a base de dados ja existente.
 
 
+## Experimentar sem usar dados reais
+
+Com as dependências instaladas, executar `python main.py --demo` no Mac ou `.\Indutechpro.exe --demo` em PowerShell no Windows. A sessão descartável usa 32 obras fictícias. Na instalação existente, manter o executável ao lado da pasta `database`.
+
+Ver [instalação, cópias, funcionalidades e atualizações assinadas](docs/OPERATIONS.md) e [instruções para desenvolvimento](AGENTS.md). A [CI](.github/workflows/ci.yml) testa Python 3.11 e 3.12 em Linux e valida também o executável Windows x64.
+
 ## Estrutura
 
 ```text

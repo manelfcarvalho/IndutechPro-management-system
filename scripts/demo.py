@@ -49,6 +49,8 @@ def main():
         patch("ui.utils.get_base_path", return_value=tmp),
         patch("ui.pages.stock_page.get_base_path", return_value=tmp),
     ):
+        if DatabaseManager._instance is not None:
+            raise RuntimeError("Abra a demonstração num processo separado.")
         db = DatabaseManager(str(Path(tmp) / "database" / "indutechpro.db"))
         try:
             seed(db)

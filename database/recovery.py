@@ -32,7 +32,9 @@ def inspect_backup(path):
 
 
 def backup(db, full=False):
-    base = Path(db.db_path).parent.parent
+    base = Path(db.db_path).parent
+    if base.name == "database":
+        base = base.parent
     stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
     folder = base / "backups"
     if full:
@@ -59,7 +61,8 @@ def restore(db, path, expected=None):
     if path.suffix.lower() != ".db" or path.samefile(db.db_path):
         raise ValueError("Selecione uma cópia diferente da base em uso")
     with db._connection_lock, TemporaryDirectory() as temp:
-        stage = Path(temp) / "stage.db"
+        stage = Path(temp) / "database" / "stage.db"
+        stage.parent.mkdir()
         with (
             closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as src,
             closing(sqlite3.connect(stage)) as dest,

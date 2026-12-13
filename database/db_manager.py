@@ -1096,6 +1096,9 @@ class DatabaseManager(ClientOperationsMixin):
                 listed[ref] = listed.get(ref, 0) + qty
             if listed != consumed_by_component:
                 raise ValueError("As peças da obra não coincidem com o movimento de stock.")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            start_movement = conn.execute("SELECT coalesce(max(id),0) FROM movements").fetchone()[0]
             for comp_id, qty in consumed_by_component.items():
                 cursor.execute(
                     """
@@ -1122,6 +1125,7 @@ class DatabaseManager(ClientOperationsMixin):
             )
             repair_id = cursor.lastrowid
             conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
+            conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Obra #{repair_id}", start_movement))
             net = pricing.freeze(self, conn, repair_id)
             if clear_draft and net != pricing.money(total):
                 raise ValueError("Os preços mudaram. Atualize as peças antes de guardar.")
@@ -1319,13 +1323,16 @@ class DatabaseManager(ClientOperationsMixin):
                     if cursor.rowcount == 0:
                         raise ValueError(f"Componente ID {comp_id} nao encontrado na base de dados")
                 
+                    conn.execute("UPDATE movements SET reason=? WHERE id=(SELECT max(id) FROM movements)",
+                                 (f"Edição da obra #{repair_id}",))
+
                 # 6. Atualizar reparação
                 set_clauses = []
                 values = []
                 
                 allowed_fields = [
                     'device_imei', 'problem_summary', 'description', 
-                    'hours_worked', 'used_parts', 'total',
+                    'hours_worked', 'used_parts',
                     'electricity_hours', 'package_weight', 'transport_cost',
                     'labor_type', 'warranty_number', 'horas_teste', 'preco_hora_teste'
                 ]
@@ -1355,63 +1362,9 @@ class DatabaseManager(ClientOperationsMixin):
             raise ValueError(f"Erro ao atualizar reparação: {str(e)}")
     
     def update_repair_data(self, repair_id: int, new_data_dict: Dict[str, Any]) -> bool:
-        """
-        Atualiza dados de uma reparação com base num dicionário de campos
-        
-        Args:
-            repair_id: ID da reparação
-            new_data_dict: Dicionário com campos a atualizar:
-                - device_imei: IMEI ou Número de Série do dispositivo
-                - problem_summary: Tipo de equipamento
-                - description: Descrição completa da reparação
-                - hours_worked: Horas de mão de obra
-                - used_parts: Componentes utilizados (string formatada)
-                - total: Custo total (será recalculado se necessário)
-                - Outros campos conforme necessário
-        
-        Returns:
-            True se sucesso, False caso contrário
-        """
-        if not new_data_dict:
-            return False
-        
-        try:
-            with self.get_connection() as conn:
-                cursor = conn.cursor()
-                
-                # Construir query dinâmica baseada nos campos fornecidos
-                set_clauses = []
-                values = []
-                
-                # Campos permitidos para atualização
-                allowed_fields = [
-                    'device_imei', 'problem_summary', 'description', 
-                    'hours_worked', 'used_parts', 'total',
-                    'electricity_hours', 'package_weight', 'transport_cost',
-                    'labor_type', 'warranty_number', 'horas_teste', 'preco_hora_teste'
-                ]
-                
-                for field, value in new_data_dict.items():
-                    if field in allowed_fields:
-                        set_clauses.append(f"{field} = ?")
-                        values.append(value)
-                
-                if not set_clauses:
-                    return False  # Nenhum campo válido para atualizar
-                
-                # Adicionar repair_id para WHERE clause
-                values.append(repair_id)
-                
-                # Executar UPDATE
-                sql = f"UPDATE repairs SET {', '.join(set_clauses)} WHERE id = ?"
-                cursor.execute(sql, values)
-                conn.commit()
-                
-                return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Erro ao atualizar dados da reparação: {str(e)}")
-            return False
-    
+        """Compatibilidade com os chamadores antigos, sem contornar as regras de stock."""
+        return self.update_repair_with_stock_validation(repair_id, new_data_dict)
+
     def delete_repair(self, repair_id: int) -> bool:
         """
         Remove uma reparação e restaura o stock dos componentes utilizados
@@ -1457,6 +1410,9 @@ class DatabaseManager(ClientOperationsMixin):
                                 (qty, component_id)
                             )
                 
+                            conn.execute("UPDATE movements SET reason=? WHERE id=(SELECT max(id) FROM movements)",
+                                         (f"Reposição da obra #{repair_id}",))
+
                 # 3. Apagar reparação
                 cursor.execute("DELETE FROM repairs WHERE id = ?", (repair_id,))
                 conn.commit()

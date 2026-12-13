@@ -61,3 +61,37 @@ O executavel fica em `dist/Indutechpro.exe`.
 - `assets/components/`
 - `assets/datasheets/`
 - `dist/Indutechpro.exe`, se for o executavel usado pela empresa
+
+## Versão 1.1 · Demonstração e instalação Windows
+
+Para experimentar no Windows, executar na pasta do programa em PowerShell
+
+```powershell
+.\Indutechpro.exe --demo
+```
+
+Em desenvolvimento usar `python main.py --demo`. A demonstração cria 32 clientes, 32 obras e 6 componentes numa pasta temporária. Os dados e anexos da sessão desaparecem ao fechar normalmente. PDFs e Excel exportados explicitamente para outros locais permanecem nesses locais. A demonstração desativa atualizações e restauro.
+
+### Primeira mudança de uma instalação antiga
+
+1. Confirmar a pasta que contém o executável em uso e a subpasta `database` com `indutechpro.db`. Fechar todos os postos e guardar uma cópia integral da instalação, incluindo executável, anexos e backups, noutro disco.
+2. Ensaiar primeiro numa cópia da pasta. Substituir apenas `Indutechpro.exe`. Se a aplicação perguntar se deve criar uma base vazia, cancelar e verificar a localização.
+3. No primeiro arranque de uma base do esquema anterior, a aplicação guarda uma cópia SQLite antes de acrescentar os campos novos. Confirmar clientes, quantidades, obras, PDF antigo e anexos. Só depois repetir na pasta de trabalho.
+4. No Dashboard, abrir Dados e cópias. A cópia manual inclui uma base consistente e os diretórios de anexos existentes. Guardar a pasta completa noutro disco. As cópias automáticas de fecho só incluem a base. O restauro da aplicação repõe o ficheiro SQLite. Repor as pastas de anexos correspondentes com a aplicação fechada. O Excel serve para consulta e intercâmbio.
+5. Se o arranque falhar, preservar a pasta atual e regressar à cópia anterior completa. Em caso de trabalhos novos, reconciliá-los antes de reverter a base.
+
+### Fluxos da oficina
+
+- Nova reparação guarda um rascunho local a cada dez segundos. O botão Registar reparação cria uma obra em análise. Os preços e o IVA da obra ficam guardados. Uma edição com recálculo pede confirmação. Obras anteriores usam o líquido histórico e indicam preços unitários apenas como referência.
+- No Histórico, abrir o menu da obra e escolher Prazos e fotos. Usar datas AAAA-MM-DD. Marcar Entregue quando o equipamento sair. Em Clientes, fazer duplo clique na linha para consultar obras e saldo.
+- Em Stock, pesquisar por código, nome, fornecedor, referência ou localização. Um leitor que funcione como teclado pode preencher a pesquisa e enviar Enter. Inventário permite definir mínimos e consultar movimentos desde a migração. Selecionar A encomendar antes de abrir o inventário para filtrar faltas.
+- Os recebimentos são líquidos de IVA. A data de pagamento é registada a partir da migração. Registos antigos sem essa data usam a data de criação. A margem estimada deduz apenas o custo das peças. As contagens operacionais no topo referem-se a toda a oficina.
+
+## Publicar atualizações assinadas
+
+A CI corre em pushes e pull requests. O artefacto Windows contém apenas o executável. O código de atualização verifica uma assinatura Ed25519 própria, independente de Authenticode. O Windows pode apresentar um aviso de editor desconhecido.
+
+1. Atualizar a versão em `version.py` e `pyproject.toml`. A versão deve ser superior à instalada. Aguardar testes e build do commit escolhido. Validar o pacote numa instalação descartável. Testar também com uma cópia do esquema anterior.
+2. Descarregar o artefacto da execução aprovada para uma pasta dist vazia no checkout da mesma versão. Confirmar o SHA do commit. No computador de assinatura executar `python -m scripts.sign_release`. A chave privada está apenas no checkout original em `.signing/release.key`. Guardar uma cópia cifrada separada. Nunca incluir a chave num zip ou no Git. Sem ela, os clientes atuais não aceitam novos pacotes.
+3. Após aprovação, publicar uma release estável marcada como Latest com tag `vX.Y.Z`, associada ao commit compilado. Anexar exclusivamente `Indutechpro.exe` e `Indutechpro.exe.sig`. O repositório é público. Não enviar dados nem anexos da empresa.
+4. O programa consulta o GitHub ao arrancar ou por Procurar atualizações. O utilizador pode adiar. A instalação precisa de escrita na pasta original e do nome exato `Indutechpro.exe`. A versão anterior fica em `.update/previous.exe`. O instalador tenta repor o executável se o novo processo sair antes de confirmar o arranque. Um arranque demorado exige verificação manual. A recuperação da base continua a exigir uma cópia compatível.
