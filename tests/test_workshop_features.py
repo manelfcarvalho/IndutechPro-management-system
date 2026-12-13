@@ -112,3 +112,16 @@ class Features(unittest.TestCase):
         self.assertTrue(old.exists() and manual.exists())
         self.assertTrue(self.db.restore_backup(newest))
         self.assertEqual(self.db.get_repair_by_id(rid)["total"], 40)
+
+    def test_partial_periods_and_february(self):
+        from datetime import datetime
+        from ui.pages.home_page import HomePage
+
+        page = object.__new__(HomePage)
+        now = datetime(2026, 3, 13, 9, 30)
+        for period, length in (("today", 3), ("week", 5), ("month", 13), ("year", 3)):
+            bounds = page._period_bounds(period, now)
+            series = page._value_series([], bounds, period, lambda r: 0)
+            self.assertEqual(len(series), length)
+        bounds = page._period_bounds("month", datetime(2026, 3, 31))
+        self.assertEqual(bounds["previous_end"], datetime(2026, 3, 1))

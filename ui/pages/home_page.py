@@ -130,7 +130,7 @@ class HomePage(ctk.CTkFrame):
                         dates * 2,
                     )
                 ]
-            return self._build_dashboard_data(repairs, period)
+            return self._build_dashboard_data(repairs, period, bounds)
 
         def callback(data, error):
             if token != self.generation:
@@ -144,8 +144,8 @@ class HomePage(ctk.CTkFrame):
 
         run_db_operation(self.app.root, db_operation, callback)
 
-    def _build_dashboard_data(self, repairs, period):
-        bounds = self._period_bounds(period)
+    def _build_dashboard_data(self, repairs, period, bounds=None):
+        bounds = bounds or self._period_bounds(period)
         current_repairs = self._filter_repairs(repairs, bounds["start"], bounds["end"])
         previous_repairs = self._filter_repairs(repairs, bounds["previous_start"], bounds["previous_end"])
 
@@ -154,40 +154,24 @@ class HomePage(ctk.CTkFrame):
         previous_received = self._filter_repairs(payments, bounds["previous_start"], bounds["previous_end"])
         current_parts = self._collect_parts(current_repairs)
         previous_parts = self._collect_parts(previous_repairs)
-        component_ids = sorted(
-            {
-                ref
-                for ref, _qty in [*current_parts, *previous_parts, *self._collect_parts(received)]
-                if isinstance(ref, int)
-            }
-        )
+        # Only jobs predating price snapshots need a lookup in the live catalogue.
+        legacy = [r for r in received if not r.get("pricing")]
+        component_ids = sorted({ref for ref, _ in self._collect_parts(legacy) if isinstance(ref, int)})
         components = {}
         for i in range(0, len(component_ids), 500):
             components.update(self.app.db_manager.get_components_by_ids(component_ids[i : i + 500]))
-        labor_rates = self._load_labor_rates()
-
-        parts_by_label = defaultdict(int)
-        for ref, qty in current_parts:
-            if isinstance(ref, int):
-                component = components.get(ref, {})
-                code = str(component.get("code") or f"#{ref}")
-                name = str(component.get("name") or "Componente")
-                label = f"{code} - {name}"
-            else:
-                label = str(ref)
-            parts_by_label[label] += int(qty or 0)
 
         repairs_count = len(current_repairs)
         previous_count = len(previous_repairs)
         revenue = self._paid_revenue(received)
         previous_revenue = self._paid_revenue(previous_received)
-        used_parts_qty = sum(parts_by_label.values())
+        used_parts_qty = sum(qty for _, qty in current_parts)
         previous_parts_qty = sum(qty for _ref, qty in previous_parts)
         unpaid_repairs = self._unpaid_repairs_count(current_repairs)
         previous_unpaid_repairs = self._unpaid_repairs_count(previous_repairs)
 
         money_series = self._money_series(received, bounds, period)
-        profit_series = self._profit_series(received, bounds, period, components, labor_rates)
+        profit_series = self._profit_series(received, bounds, period, components)
 
         return {
             "period": period,
@@ -247,7 +231,7 @@ class HomePage(ctk.CTkFrame):
 
         hint_label = ctk.CTkLabel(
             summary_bar,
-            text="Face ao período anterior" if data["period"] != "all" else "Histórico completo",
+            text="Face ao mesmo intervalo anterior" if data["period"] != "all" else "Histórico completo",
             font=font(11),
             text_color=TEXT_SUBTLE,
             anchor="e",
@@ -286,48 +270,46 @@ class HomePage(ctk.CTkFrame):
         for i, card in enumerate(self.metric_cards):
             card.grid(row=i // columns, column=i % columns, padx=5, pady=4, sticky="nsew")
 
-    def _period_bounds(self, period):
-        now = datetime.now()
+    def _period_bounds(self, period, now=None):
+        now = now or datetime.now()
         today = now.replace(hour=0, minute=0, second=0, microsecond=0)
-
+        end = today + timedelta(days=1)
         if period == "today":
             start = today
-            end = start + timedelta(days=1)
-            previous_start = start - timedelta(days=1)
-            label = f"Hoje, {start.strftime('%d/%m/%Y')}"
+            previous = start - timedelta(days=1)
+            label = f"Hoje, {today:%d/%m/%Y}"
+            buckets = now.hour // 4 + 1
         elif period == "week":
             start = today - timedelta(days=today.weekday())
-            end = start + timedelta(days=7)
-            previous_start = start - timedelta(days=7)
-            label = f"Semana de {start.strftime('%d/%m')} a {(end - timedelta(days=1)).strftime('%d/%m/%Y')}"
+            previous = start - timedelta(days=7)
+            label = f"Semana de {start:%d/%m} a {today:%d/%m}"
+            buckets = today.weekday() + 1
         elif period == "month":
             start = today.replace(day=1)
-            end = self._add_month(start)
-            previous_start = self._add_month(start, -1)
-            label = f"{self.MONTHS[start.month - 1]} {start.year}"
+            previous = self._add_month(start, -1)
+            label = f"{self.MONTHS[today.month - 1]} {today.year} · até dia {today.day}"
+            buckets = today.day
         elif period == "year":
             start = today.replace(month=1, day=1)
-            end = start.replace(year=start.year + 1)
-            previous_start = start.replace(year=start.year - 1)
-            label = f"Ano {start.year}"
+            previous = start.replace(year=start.year - 1)
+            label = f"{today.year} · até {today:%d/%m}"
+            buckets = today.month
         else:
-            return {
-                "start": None,
-                "end": None,
-                "previous_start": None,
-                "previous_end": None,
-                "label": "Todas as datas",
-                "has_previous": False,
-            }
-
-        return {
-            "start": start,
-            "end": end,
-            "previous_start": previous_start,
-            "previous_end": start,
-            "label": label,
-            "has_previous": True,
-        }
+            return dict(
+                start=None, end=None, previous_start=None, previous_end=None, label="Todas as datas", has_previous=False
+            )
+        previous_end = min(start, previous + (end - start))
+        if period == "year":
+            previous_end = self._add_month(today, -12) + timedelta(days=1)
+        return dict(
+            start=start,
+            end=end,
+            previous_start=previous,
+            previous_end=previous_end,
+            label=label,
+            has_previous=True,
+            buckets=buckets,
+        )
 
     def _filter_repairs(self, repairs, start, end):
         if start is None or end is None:
@@ -348,12 +330,12 @@ class HomePage(ctk.CTkFrame):
             lambda repair: self._safe_float(repair.get("total")) if self._is_paid(repair) else 0.0,
         )
 
-    def _profit_series(self, repairs, bounds, period, components, labor_rates):
+    def _profit_series(self, repairs, bounds, period, components):
         return self._value_series(
             repairs,
             bounds,
             period,
-            lambda repair: self._repair_profit(repair, components, labor_rates) if self._is_paid(repair) else 0.0,
+            lambda repair: self._repair_profit(repair, components) if self._is_paid(repair) else 0.0,
         )
 
     def _value_series(self, repairs, bounds, period, value_getter):
@@ -391,6 +373,8 @@ class HomePage(ctk.CTkFrame):
             def bucket_key(repair_date):
                 return repair_date.year
 
+        if period != "all":
+            bucket_labels = bucket_labels[: bounds["buckets"]]
         buckets = defaultdict(float)
         valid_keys = {key for key, _label in bucket_labels}
         for repair in repairs:
@@ -431,14 +415,7 @@ class HomePage(ctk.CTkFrame):
     def _paid_revenue(self, repairs):
         return sum(self._safe_float(repair.get("total")) for repair in repairs if self._is_paid(repair))
 
-    def _load_labor_rates(self):
-        return {
-            "labor1": self._safe_float(self.app.db_manager.get_setting("labor_rate_1", "30.0")),
-            "labor2": self._safe_float(self.app.db_manager.get_setting("labor_rate_2", "45.0")),
-            "placas": self._safe_float(self.app.db_manager.get_setting("placas_price", "50.0")),
-        }
-
-    def _repair_profit(self, repair, components, labor_rates):
+    def _repair_profit(self, repair, components):
         if repair.get("pricing"):
             import json
 

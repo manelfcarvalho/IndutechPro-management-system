@@ -24,7 +24,7 @@ class Finance(c.CTkFrame):
         self.data = data
         row = k.frame(self)
         row.pack(fill="x", padx=17, pady=(15, 5))
-        k.label(row, "Fluxos da oficina", 17, k.INK, True).pack(side="left")
+        k.label(row, "Recebimentos e margem", 17, k.INK, True).pack(side="left")
         self.mode = k.menu(row, ["Por intervalo", "Acumulado"], lambda _: self.draw(), 155)
         self.mode.pack(side="right")
         legend = k.frame(self)

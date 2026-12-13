@@ -116,6 +116,12 @@ class Settings(c.CTkToplevel):
             field = k.field(row, width=80)
             field.grid(row=1, column=i, sticky="ew", padx=4)
             value = self.data[key]
+            if key in prefs.RATES and key != "vat_rate":
+                try:
+                    if float(value) == round(float(value), 2):
+                        value = f"{float(value):.2f}"
+                except ValueError:
+                    pass
             field.insert(0, value if key in prefs.COMPANY else value.replace(".", ","))
             self.entries[key] = field
 

@@ -124,12 +124,12 @@ def main():
                     client.destroy()
                     show_settings(app, "Tarifas")
                     win = app.settings_window
-                    win.entries["vat_rate"].delete(0, "end")
-                    win.entries["vat_rate"].insert(0, "15")
                     win.add_rule("10", "14,5")
 
                     def save_settings():
                         capture("normal", "definicoes", win)
+                        win.entries["vat_rate"].delete(0, "end")
+                        win.entries["vat_rate"].insert(0, "15")
                         win.save()
                         assert app.pages["service"].vat == 15
                         assert db.get_transport_rules()[-1] == {"max": 10, "price": 14.5}
