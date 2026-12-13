@@ -10,6 +10,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+from ui import kit as k
 from ui.theme import (
     BORDER,
     BRAND,
@@ -42,7 +43,7 @@ class HomePage(ctk.CTkFrame):
     MONTHS = ("Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez")
 
     def __init__(self, parent, app):
-        super().__init__(parent, fg_color="#151617")
+        super().__init__(parent, fg_color=k.BG)
         self.app = app
         self.selected_period = "month"
         self.period_buttons = {}
@@ -67,7 +68,7 @@ class HomePage(ctk.CTkFrame):
         scrollable.pack(fill="both", expand=True, padx=0, pady=0)
 
         main_container = ctk.CTkFrame(scrollable, fg_color="transparent")
-        main_container.pack(fill="both", expand=True, padx=22, pady=18)
+        main_container.pack(fill="both", expand=True)
 
         self._create_header(main_container)
 
@@ -75,51 +76,11 @@ class HomePage(ctk.CTkFrame):
         self.content_frame.pack(fill="both", expand=True)
 
     def _create_header(self, parent):
-        header = ctk.CTkFrame(
-            parent,
-            fg_color=PANEL_BG,
-            corner_radius=14,
-            border_width=1,
-            border_color=BORDER,
-        )
-        header.pack(fill="x", pady=(0, 18))
-        header.grid_columnconfigure(0, weight=1)
-
-        title_stack = ctk.CTkFrame(header, fg_color="transparent")
-        title_stack.grid(row=0, column=0, sticky="ew", padx=18, pady=14)
-
-        date_label = ctk.CTkLabel(
-            title_stack,
-            text=self._format_today_label(),
-            font=font(11, "bold"),
-            text_color=TEXT_SUBTLE,
-            anchor="w",
-        )
-        date_label.pack(fill="x")
-
-        title_label = ctk.CTkLabel(
-            title_stack,
-            text="Relatórios",
-            font=font(27, "bold"),
-            text_color=TEXT,
-            anchor="w",
-        )
-        title_label.pack(fill="x", pady=(2, 0))
-
-        subtitle_label = ctk.CTkLabel(
-            title_stack,
-            text="Comparação de períodos e margem estimada",
-            font=font(12),
-            text_color=TEXT_MUTED,
-            anchor="w",
-        )
-        subtitle_label.pack(fill="x", pady=(2, 0))
-
-        right_stack = ctk.CTkFrame(header, fg_color="transparent")
-        right_stack.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16, pady=(0,10))
-
-        period_frame = ctk.CTkFrame(right_stack, fg_color="#171b20", corner_radius=10)
-        period_frame.pack(side="left", padx=(0, 12))
+        header = k.frame(parent)
+        header.pack(fill="x", pady=(0, 16))
+        k.label(header, "Relatórios", 27, k.INK, True).pack(side="left")
+        period_frame = k.frame(header, k.PANEL)
+        period_frame.pack(side="right")
 
         for key, label in self.PERIODS:
             button = ctk.CTkButton(
@@ -132,13 +93,6 @@ class HomePage(ctk.CTkFrame):
             keep_custom_style(button)
             button.pack(side="left", padx=3, pady=3)
             self.period_buttons[key] = button
-
-        backup_buttons = ctk.CTkFrame(right_stack, fg_color="transparent")
-        backup_buttons.pack(side="right")
-
-        from ui.workshop import data_menu
-        ctk.CTkButton(backup_buttons, text="Dados e cópias", width=132,
-                      command=lambda: data_menu(self), **button_style("secondary", compact=True)).pack()
 
         self._sync_period_buttons()
 
@@ -177,15 +131,7 @@ class HomePage(ctk.CTkFrame):
                 repairs = [dict(row) for row in conn.execute(
                     "SELECT date, paid_at, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
                     "preco_hora_teste, pricing FROM repairs WHERE (date>=? AND date<?) OR (paid_at>=? AND paid_at<?)", dates * 2)]
-                counts = conn.execute("""SELECT count(*) FILTER(WHERE repair_status LIKE 'Pronto%'),
-                    count(*) FILTER(WHERE due_date < date('now','localtime') AND due_date != ''
-                    AND repair_status NOT IN ('Entregue','Concluído')),
-                    coalesce(sum(total) FILTER(WHERE payment_status!='Pago'),0),
-                    (SELECT count(*) FROM components WHERE qty<minimum) FROM repairs""").fetchone()
-            data = self._build_dashboard_data(repairs, period)
-            data["overview"] = (f"Prontas: {counts[0]}    •    Em atraso: {counts[1]}    •    "
-                                f"A receber (líq.): {self._format_currency(counts[2])}    •    A encomendar: {counts[3]}")
-            return data
+            return self._build_dashboard_data(repairs, period)
 
         def callback(data, error):
             if period != self.selected_period:
@@ -283,8 +229,6 @@ class HomePage(ctk.CTkFrame):
         for widget in self.content_frame.winfo_children():
             widget.destroy()
 
-        ctk.CTkLabel(self.content_frame, text=data["overview"], anchor="w", wraplength=500,
-                     text_color=TEXT, font=font(13, "bold")).pack(fill="x", padx=8, pady=(4, 8))
         summary_bar = ctk.CTkFrame(self.content_frame, fg_color="transparent")
         summary_bar.pack(fill="x", padx=6, pady=(0, 10))
 
@@ -707,9 +651,9 @@ class HomePage(ctk.CTkFrame):
     def _draw_delta_badge(self, canvas, width, height, text, role):
         canvas.delete("all")
         if role == "up":
-            start_color, end_color, text_color = "#dffbea", "#baf7d1", "#128044"
+            start_color, end_color, text_color = "#203732", "#203732", k.GREEN
         elif role == "down":
-            start_color, end_color, text_color = "#ffe6e6", "#ffc7c7", "#b91c1c"
+            start_color, end_color, text_color = "#40292E", "#40292E", k.RED
         else:
             start_color, end_color, text_color = "#303640", "#252b33", TEXT_SUBTLE
 

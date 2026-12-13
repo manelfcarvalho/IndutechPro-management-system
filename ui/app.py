@@ -80,11 +80,11 @@ class IndutechproApp:
         side.grid(row=0, column=0, rowspan=2, sticky="ns")
         side.pack_propagate(False)
         brand = k.frame(side)
-        brand.pack(fill="x", padx=17, pady=(21, 32))
+        brand.pack(fill="x", padx=14, pady=(21, 32))
         with Image.open(resource_path("assets/logo.png")) as source:
             mark = source.crop((0, 0, source.height, source.height)).resize((64, 64), Image.Resampling.LANCZOS)
         k.label(
-            brand, "  IndutechPro", 18, k.INK, True, image=c.CTkImage(mark, mark, size=(31, 31)), compound="left"
+            brand, "  IndutechPro", 16, k.INK, True, image=c.CTkImage(mark, mark, size=(31, 31)), compound="left"
         ).pack(anchor="w")
         k.label(side, "OFICINA", 10, k.FAINT, True).pack(anchor="w", padx=21, pady=(0, 7))
         for key, (title, _) in NAV.items():

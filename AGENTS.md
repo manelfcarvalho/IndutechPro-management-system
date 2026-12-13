@@ -15,6 +15,6 @@ Aplicação desktop de oficina em Python 3.11+, CustomTkinter e SQLite. Usar por
 
 ## Validação e entrega
 - Instalar com python -m pip install -r requirements-dev.txt numa venv. Executar python -m unittest discover tests -v, python -m ruff check --select E9,F63,F7,F82 e python -m scripts.smoke_ui (xvfb-run -a em Linux sem ecrã).
-- Acrescentar um teste de regressão por correção. Testar os cinco ecrãs no tamanho mínimo e normal. Para distribuição, confirmar a CI Windows e o teste do executável.
+- Acrescentar um teste de regressão por correção. Testar os seis ecrãs no tamanho mínimo e normal. Para distribuição, confirmar a CI Windows e o teste do executável.
 - Nunca versionar chaves, dados reais, anexos privados, relatórios de clientes ou builds. Incluir apenas o logótipo fixo no pacote.
 - Separar a geração de artefactos da publicação. Publicar apenas versões aprovadas e assinadas. Não alterar a chave pública sem um plano de transição.

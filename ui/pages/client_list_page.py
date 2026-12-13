@@ -142,7 +142,7 @@ class ClientListPage(Listing):
         """Cria ou atualiza cliente mantendo a edicao presa ao ID original."""
         if client_id:
             return self.app.db_manager.update_client(client_id, name, phone, nif, address)
-        return self.app.db_manager.add_or_update_client(name, phone, nif, address)
+        return self.app.db_manager.add_client(name, phone, nif, address)
 
     def delete_client(self, client: dict):
         """Remove um cliente após confirmação"""

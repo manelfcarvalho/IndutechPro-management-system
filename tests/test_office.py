@@ -27,8 +27,15 @@ class OfficeTests(unittest.TestCase):
         self.assertEqual(read(self.db, Query("stock", "rele"))[1], 1)
         self.assertEqual(read(self.db, Query("client_list", "ficticio 32"))[1], 1)
 
+    def test_duplicate_phone_does_not_replace_client(self):
+        self.db.add_client("Original", "912345678")
+        with self.assertRaisesRegex(ValueError, "telefone"):
+            self.db.add_client("Outro", "912345678")
+        self.assertEqual(read(self.db, Query("client_list", "912345678"))[0][0]["name"], "Original")
+
     def test_counters_match_lists(self):
         summary = overview(self.db, 7)
+        self.assertEqual(summary["overdue"], read(self.db, Query("clients", mode="Em atraso"))[1])
         self.assertEqual(summary["active"], read(self.db, Query("clients", mode="Em curso"))[1])
         self.assertEqual(summary["low"], read(self.db, Query("stock", mode="A encomendar"))[1])
         self.assertEqual(len(summary["series"]), 7)

@@ -4,6 +4,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+OVERDUE = "r.due_date<>'' AND r.due_date<date('now','localtime') AND r.repair_status NOT IN ('Entregue','Concluído')"
 STAGES = ("Em Análise", "Aguardar Peças", "Pronto a Entregar", "Entregue")
 
 
@@ -60,9 +61,7 @@ def read(db, q):
         where.append("r.qty=0" if q.mode == "Esgotado" else "r.qty < r.minimum")
     if q.section == "clients":
         if q.mode == "Em atraso":
-            where.append(
-                "r.due_date<>'' AND r.due_date<date('now','localtime') AND r.repair_status NOT IN ('Entregue','Concluído')"
-            )
+            where.append(OVERDUE)
         elif q.mode == "Em curso":
             where.append("r.repair_status NOT IN ('Entregue','Concluído','Pronto a Entregar')")
         elif q.mode:
@@ -99,6 +98,7 @@ def overview(db, days):
     start = today - timedelta(days=days - 1)
     with db.get_connection() as conn:
         stages = dict(conn.execute("SELECT repair_status,count(*) FROM repairs GROUP BY repair_status"))
+        overdue = conn.execute(f"SELECT count(*) FROM repairs r WHERE {OVERDUE}").fetchone()[0]
         low = conn.execute("SELECT count(*) FROM components WHERE qty<minimum").fetchone()[0]
         unpaid = conn.execute("SELECT coalesce(sum(total),0) FROM repairs WHERE payment_status='Pendente'").fetchone()[
             0
@@ -122,6 +122,7 @@ def overview(db, days):
         stages=stages,
         low=low,
         unpaid=unpaid,
+        overdue=overdue,
         series=series,
         recent=recent,
         active=sum(n for stage, n in stages.items() if stage not in ("Entregue", "Concluído", "Pronto a Entregar")),

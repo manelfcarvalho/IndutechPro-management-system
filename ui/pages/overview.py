@@ -24,6 +24,8 @@ class Overview(c.CTkFrame):
         title.grid(row=0, column=0, sticky="ew", pady=(0, 16))
         k.label(title, "Visão geral", 27, k.INK, True).pack(side="left")
         k.button(title, "Nova reparação", lambda: app.show_page("service"), "main", "plus", 154).pack(side="right")
+        self.overdue = k.button(title, "Em atraso", lambda: app.browse("clients", "Em atraso"), "quiet", "clock", 136)
+        self.overdue.pack(side="right", padx=8)
         metrics = k.frame(self)
         metrics.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         self.stats = []
@@ -31,7 +33,7 @@ class Overview(c.CTkFrame):
             [
                 ("Em curso", "clock", k.BLUE, ("clients", "Em curso", "")),
                 ("Para entrega", "check", k.GREEN, ("clients", STAGES[2], "")),
-                ("A receber · líq.", "money", k.ORANGE, ("clients", "", "Pendente")),
+                ("A receber", "money", k.ORANGE, ("clients", "", "Pendente")),
                 ("A encomendar", "stock", k.GOLD, ("stock", "A encomendar", "")),
             ]
         ):
@@ -39,7 +41,7 @@ class Overview(c.CTkFrame):
             box = k.card(metrics)
             box.grid(row=0, column=i, sticky="ew", padx=(0 if not i else 6, 0 if i == 3 else 6))
             top = k.label(box, "  " + name, 12, k.MUTED, True, image=k.icon(mark, color, 16), compound="left")
-            top.pack(fill="x", padx=13, pady=(13, 5))
+            top.pack(fill="x", padx=10, pady=(13, 5))
             value = k.label(box, "—", 24, k.INK, True)
             value.pack(fill="x", padx=14, pady=(0, 12))
             self.stats.append(value)
@@ -121,9 +123,14 @@ class Overview(c.CTkFrame):
                 self.table.show([], f"Erro ao abrir a oficina · {error}")
                 return
             self.dashboard_data = data
+            self.overdue.configure(
+                text=f"{data['overdue']} em atraso", text_color=k.GOLD if data["overdue"] else k.MUTED
+            )
             values = [data["active"], data["stages"].get(STAGES[2], 0), k.money(data["unpaid"]), data["low"]]
             for label, value in zip(self.stats, values):
-                label.configure(text=str(value), font=k.font(18 if len(str(value)) > 9 else 24, True))
+                label.configure(
+                    text=str(value), font=k.font(16 if len(str(value)) > 9 else 21 if "€" in str(value) else 24, True)
+                )
             for stage, label in zip(STAGES, self.legend):
                 label.configure(text=str(data["stages"].get(stage, 0)))
             self.amount.configure(text=k.money(sum(n for _, n in data["series"])) + "   ·   sem IVA")

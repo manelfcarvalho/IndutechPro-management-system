@@ -62,19 +62,19 @@ class Listing(c.CTkFrame):
         if section == "clients":
             filters = k.frame(panel)
             filters.pack(fill="x", padx=14, pady=(0, 12))
-            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 155)
+            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 175)
             self.mode.pack(side="left")
-            self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 132)
+            self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 145)
             self.payment.pack(side="left", padx=8)
             self.period = k.menu(
                 filters,
                 ["Todas as datas", "Hoje", "Últimos 7 dias", "Últimos 30 dias", "Este mês", "Intervalo…"],
                 self.set_period,
-                167,
+                185,
             )
             self.period.pack(side="left")
         elif section == "stock":
-            self.mode = k.menu(filters, ["Todo o stock", "A encomendar", "Esgotado"], self.filtered, 135)
+            self.mode = k.menu(filters, ["Todo o stock", "A encomendar", "Esgotado"], self.filtered, 155)
             self.mode.pack(side="left", padx=(8, 0))
             tools = k.frame(panel)
             tools.pack(fill="x", padx=14, pady=(0, 10))
@@ -212,14 +212,15 @@ class Listing(c.CTkFrame):
         if key == "repair_status":
             import tkinter as tk
 
-            menu = tk.Menu(self, tearoff=0)
+            if getattr(self, "_status_popup", None):
+                self._status_popup.destroy()
+            self._status_popup = menu = tk.Menu(self, tearoff=0)
             for stage in STAGES:
                 menu.add_command(label=stage, command=lambda s=stage: self.status(row, s))
             try:
                 menu.tk_popup(event.x_root, event.y_root)
             finally:
                 menu.grab_release()
-                menu.destroy()
             return True
         return False
 

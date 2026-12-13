@@ -6,6 +6,18 @@ from typing import Dict, List
 class ClientOperationsMixin:
     """CRUD and lookup operations for clients."""
 
+    def add_client(self, name: str, phone: str, nif: str = "", address: str = "") -> int:
+        """Create a record without changing another client's details."""
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                "INSERT INTO clients (name, phone, nif, address) VALUES (?, ?, ?, ?) ON CONFLICT(phone) DO NOTHING",
+                (name, phone, nif, address),
+            )
+            if not cursor.rowcount:
+                raise ValueError("Já existe um cliente com este telefone. Abra a ficha existente para a editar.")
+            conn.commit()
+            return cursor.lastrowid
+
     def add_or_update_client(self, name: str, phone: str, nif: str = "", address: str = "") -> int:
         """
         Add a new client or update an existing one matched by phone.

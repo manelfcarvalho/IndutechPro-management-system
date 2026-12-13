@@ -225,8 +225,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.client_search_entry = k.field(body, "Procurar cliente por nome, telefone ou NIF")
         self.client_search_entry.pack(fill="x", padx=11, pady=(0, 4))
         self.client_search_entry.bind("<KeyRelease>", lambda e: self.lookup("client_list", e))
-        self.client_results_frame = k.frame(body)
-        self.client_results_frame.pack(fill="x", padx=11)
+        self.client_results_frame = k.frame(body, height=1)
+
         self.pair(body, ("client_name", "Nome *", ""), ("client_phone", "Telefone *", ""))
         self.pair(body, ("client_nif", "NIF", ""), ("client_address", "Morada", ""))
         self.client_phone_entry.bind("<KeyRelease>", lambda e: setattr(self, "current_client_id", None), add="+")
@@ -251,7 +251,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.search_entry = k.field(body, "Procurar código ou nome da peça")
         self.search_entry.pack(fill="x", padx=11, pady=5)
         self.search_entry.bind("<KeyRelease>", lambda e: self.lookup("stock", e))
-        self.results = k.frame(body)
+        self.results = k.frame(body, height=1)
         self.results.pack(fill="x", padx=9)
         self.section(body, "Peças desta obra")
         self.selected_list_container = k.frame(body)
@@ -309,6 +309,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 return
             for child in holder.winfo_children():
                 child.destroy()
+            if not stock:
+                holder.pack(after=entry, fill="x", padx=11)
             if error or not data[0]:
                 k.label(holder, str(error or "Sem resultados"), 12, k.MUTED).pack(anchor="w", padx=5)
                 return
@@ -331,6 +333,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 run_db_operation(self.app.root, lambda: read(self.db, Query(section, term, size=5)), display)
 
         if not term and not stock:
+            holder.pack_forget()
             for child in holder.winfo_children():
                 child.destroy()
         else:
@@ -344,6 +347,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             entry.delete(0, "end")
             entry.insert(0, client.get(field) or "")
         self.client_search_entry.delete(0, "end")
+        self.client_results_frame.pack_forget()
         for child in self.client_results_frame.winfo_children():
             child.destroy()
         self.select_tab("Identificação")
