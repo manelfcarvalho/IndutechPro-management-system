@@ -1,5 +1,6 @@
 """One preferences window for all company settings."""
 
+import sys
 from datetime import datetime
 from tkinter import messagebox
 
@@ -16,9 +17,19 @@ def show_settings(app, tab="Empresa", source=None):
     window = getattr(app, "settings_window", None)
     if window and window.winfo_exists():
         window.tabs.set(tab)
-        window.focus_force()
+        if window.state() == "iconic":
+            window.deiconify()
+        window.lift()
+        window.focus_set()
         return
     app.settings_window = Settings(app, tab, source)
+
+
+class SettingsPanel(c.CTkScrollableFrame):
+    def bind_all(self, sequence=None, func=None, add=None):
+        # CTk 5.2.2 registers wheel and Shift callbacks globally and leaves
+        # them behind on close. Let the settings window own their lifetime.
+        return self.winfo_toplevel().bind(sequence, func, add)
 
 
 class Settings(c.CTkToplevel):
@@ -28,7 +39,10 @@ class Settings(c.CTkToplevel):
         self.title("Definições da empresa")
         self.geometry(f"665x{min(590, self.winfo_screenheight() - 70)}")
         self.minsize(575, 455)
-        self.transient(app.root)
+        # Keep normal Mac windows independently movable. In full screen the
+        # dialog needs its parent to stay in the same macOS Space.
+        if sys.platform != "darwin" or app.root.attributes("-fullscreen"):
+            self.transient(app.root)
         self.entries = {}
         self.rules = []
         self.data = prefs.read(self.db, {**prefs.COMPANY, **prefs.RATES, **prefs.BACKUPS})
@@ -89,7 +103,7 @@ class Settings(c.CTkToplevel):
             self.note(backups, app.backup_error)
 
     def panel(self, name, title):
-        panel = c.CTkScrollableFrame(self.tabs.tab(name), fg_color=k.PANEL, scrollbar_button_color=k.EDGE)
+        panel = SettingsPanel(self.tabs.tab(name), fg_color=k.PANEL, scrollbar_button_color=k.EDGE)
         panel.pack(fill="both", expand=True, padx=10, pady=6)
         k.label(panel, title, 17, k.INK, True).pack(anchor="w", pady=(9, 12))
         return panel
