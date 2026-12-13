@@ -1730,7 +1730,7 @@ class StockPage(ctk.CTkFrame):
                 ["Código", "Nome", "Família", "P. compra", "P. venda", "Qtd", "Ações"],
                 [1, 4, 2, 1, 1, 1, 2],
                 "stock_cols",
-                min_widths={6: 150},
+                min_widths={6: 202},
             )
             
             # Configurar pesos das colunas (Code:1, Name:4, Family:2, Preço Compra:1, Price:1, Qty:1, Actions:2)
@@ -1749,7 +1749,7 @@ class StockPage(ctk.CTkFrame):
             self.list_container,
             [1, 4, 2, 1, 1, 1, 2],
             "stock_cols",
-            min_widths={6: 150},
+            min_widths={6: 202},
         )
         
         # Configurar pesos das colunas (idêntico ao header)
@@ -1815,7 +1815,7 @@ class StockPage(ctk.CTkFrame):
         
         # Quantidade com alerta de stock baixo
         qty = component["qty"]
-        is_low_stock = qty < 5
+        is_low_stock = qty < component["minimum"]
         
         qty_label = ctk.CTkLabel(
             row_frame,

@@ -42,6 +42,33 @@ from ui.theme import (
 )
 
 
+def responsive_history(frame, weights, actions, header=False):
+    """Em janelas estreitas, colocar os controlos numa segunda linha."""
+    compact = None
+
+    def arrange(event):
+        nonlocal compact
+        narrow = event.width < 1080 * frame._get_widget_scaling()
+        if narrow == compact:
+            return
+        compact = narrow
+        for index, weight in enumerate(weights):
+            if index < 5:
+                frame.grid_columnconfigure(index, weight=weight, uniform="repair_cols")
+            else:
+                size = (148, 114, 60)[index - 5]
+                frame.grid_columnconfigure(index, weight=0, uniform="", minsize=0 if narrow else size)
+        for index, widget in enumerate(actions):
+            if narrow and header:
+                widget.grid_remove()
+            elif narrow:
+                widget.grid(row=1, column=(0, 2, 4)[index], columnspan=(2, 1, 1)[index], pady=(0, 8))
+            else:
+                widget.grid(row=0, column=index + 5, columnspan=1, pady=8)
+
+    frame.bind("<Configure>", arrange, add="+")
+
+
 class ClientsPage(ctk.CTkFrame):
     """Página de histórico de clientes"""
 
@@ -179,7 +206,7 @@ class ClientsPage(ctk.CTkFrame):
             ("Hoje", "today"),
             ("7 dias", "last_7"),
             ("30 dias", "last_30"),
-            ("Este mes", "month"),
+            ("Este mês", "month"),
         ]:
             button = ctk.CTkButton(
                 date_preset_row,
@@ -260,7 +287,7 @@ class ClientsPage(ctk.CTkFrame):
         )
         list_frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
         from ui.pager import Pager
-        self.pager = Pager(list_frame, self.refresh_data, 50)
+        self.pager = Pager(list_frame, self.refresh_data, 10)
 
 
         # Scrollable frame
@@ -457,7 +484,7 @@ class ClientsPage(ctk.CTkFrame):
             self._set_date_filter(start, today, f"Ultimos 30 dias ({start.strftime('%d/%m')} - {today.strftime('%d/%m')})", "last_30")
         elif preset == "month":
             start = today.replace(day=1)
-            self._set_date_filter(start, today, f"Este mes ({start.strftime('%d/%m')} - {today.strftime('%d/%m')})", "month")
+            self._set_date_filter(start, today, f"Este mês ({start.strftime('%d/%m')} - {today.strftime('%d/%m')})", "month")
 
     def apply_custom_date_filter(self):
         start_text = self.date_start_entry.get().strip()
@@ -739,12 +766,13 @@ class ClientsPage(ctk.CTkFrame):
             header_frame.pack(fill="x", pady=(0, 10))
 
             # Configurar pesos das colunas (Data:1, Cliente:2, Tipo de Equipamento:2, IMEI:1, Total:1, Progresso:1, Estado:1, Ações:2)
-            column_weights = [10, 20, 20, 10, 10, 12, 9, 6]
+            column_weights = [13, 21, 21, 15, 14, 12, 9, 6]
             for i, weight in enumerate(column_weights):
                 header_frame.grid_columnconfigure(i, weight=weight, uniform="repair_cols")
 
             headers = ["Data", "Cliente", "Tipo de Equipamento", "IMEI", "Total s/ IVA", "Progresso", "Estado", "Ações"]
 
+            labels = []
             for i, header in enumerate(headers):
                 header_anchor = "center" if i >= 5 else "w"
                 label = ctk.CTkLabel(
@@ -755,6 +783,8 @@ class ClientsPage(ctk.CTkFrame):
                     anchor=header_anchor
                 )
                 label.grid(row=0, column=i, padx=8, pady=9, sticky="ew")
+                labels.append(label)
+            responsive_history(header_frame, column_weights, labels[5:], header=True)
 
             # Adicionar reparações
             for repair in repairs:
@@ -876,6 +906,7 @@ class ClientsPage(ctk.CTkFrame):
             header_frame.grid_columnconfigure(2, weight=1, uniform="parts_cols")
 
             headers = ["Código", "Nome", "Quantidade"]
+            labels = []
             for i, header in enumerate(headers):
                 header_label = ctk.CTkLabel(
                     header_frame,
@@ -1974,7 +2005,7 @@ class ClientsPage(ctk.CTkFrame):
         row_frame.pack(fill="x", pady=3)
 
         # Configurar pesos das colunas (idêntico ao header)
-        column_weights = [10, 20, 20, 10, 10, 12, 9, 6]
+        column_weights = [13, 21, 21, 15, 14, 12, 9, 6]
         for i, weight in enumerate(column_weights):
             row_frame.grid_columnconfigure(i, weight=weight, uniform="repair_cols")
 
@@ -2469,4 +2500,5 @@ class ClientsPage(ctk.CTkFrame):
         keep_custom_style(action_button_menu)
         action_button_menu.configure(text="...")
         action_button_menu.grid(row=0, column=0, padx=0, pady=0)
+        responsive_history(row_frame, column_weights, [progress_button, status_button, actions_frame])
 

@@ -101,15 +101,15 @@ class ClientListPage(ctk.CTkFrame):
         )
         table_frame.pack(fill="both", expand=True)
         from ui.pager import Pager
-        self.pager = Pager(table_frame, self.refresh_data, 20)
+        self.pager = Pager(table_frame, self.refresh_data, 10)
 
 
         # Cabeçalho da tabela
         header_row = create_table_header(
             table_frame,
-            ["ID", "Nome", "Telemovel", "NIF", "Acoes"],
+            ["ID", "Nome", "Telemóvel", "NIF", "Ações"],
             [1, 3, 2, 1, 2],
-            "client_cols",
+            "client_cols", min_widths={4: 198},
             padx=18,
             pady=(16, 8),
         )
@@ -178,7 +178,7 @@ class ClientListPage(ctk.CTkFrame):
         row_frame = create_table_row(
             self.clients_list_container,
             [1, 3, 2, 1, 2],
-            "client_cols",
+            "client_cols", min_widths={4: 198},
         )
 
         # Configurar pesos das colunas (idêntico ao header)

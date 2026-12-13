@@ -82,6 +82,7 @@ class LaborTypeSelector(ctk.CTkFrame):
                 self,
                 text=value,
                 command=lambda selected=value: self.set(selected, trigger=True),
+                width=100,
                 font=ctk.CTkFont(size=12, weight="bold"),
                 height=34,
                 corner_radius=8,

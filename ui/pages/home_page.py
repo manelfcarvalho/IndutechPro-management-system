@@ -404,7 +404,7 @@ class HomePage(ctk.CTkFrame):
             col = index % columns
             card.grid(row=row, column=col, sticky="nsew", padx=6, pady=6)
         for col in range(4):
-            self.metrics_frame.grid_columnconfigure(col, weight=1 if col < columns else 0, uniform="metrics")
+            self.metrics_frame.grid_columnconfigure(col, weight=1 if col < columns else 0, uniform="metrics" if col < columns else "")
 
     def _create_chart_panel(self, parent, title, subtitle):
         panel = ctk.CTkFrame(
@@ -461,8 +461,8 @@ class HomePage(ctk.CTkFrame):
             panel.grid_forget()
 
         if stacked:
-            self.charts_frame.grid_columnconfigure(0, weight=1)
-            self.charts_frame.grid_columnconfigure(1, weight=0)
+            self.charts_frame.grid_columnconfigure(0, weight=1, uniform="")
+            self.charts_frame.grid_columnconfigure(1, weight=0, uniform="")
             self.chart_panels[0].grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
             self.chart_panels[1].grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
         else:

@@ -169,7 +169,7 @@ def configure_table_columns(frame, column_weights, uniform, min_widths=None):
     for index, weight in enumerate(column_weights):
         kwargs = {"weight": weight, "uniform": uniform}
         if index in min_widths:
-            kwargs["minsize"] = min_widths[index]
+            kwargs = {"weight": 0, "minsize": min_widths[index]}
         frame.grid_columnconfigure(index, **kwargs)
 
 
