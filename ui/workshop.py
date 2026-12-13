@@ -129,7 +129,7 @@ def job(page, repair):
         show(path)
 
 
-def inventory(page):
+def inventory(page, initial=None):
     from tkinter import ttk
 
     db = page.app.db_manager
@@ -205,4 +205,9 @@ def inventory(page):
     ctk.CTkButton(form, text="Guardar", width=85, command=save).pack(side="right", padx=6)
     table.bind("<<TreeviewSelect>>", select)
     query.bind("<KeyRelease>", load)
+    if initial:
+        query.insert(0, initial["code"])
     load()
+    if initial and table.exists(str(initial["id"])):
+        table.selection_set(str(initial["id"]))
+        table.see(str(initial["id"]))

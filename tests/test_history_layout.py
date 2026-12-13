@@ -1,27 +1,23 @@
-import ast
+"""Test actual table layout instead of the AST of the previous Tk grid."""
+
 import unittest
-from pathlib import Path
+
+from ui.grid import COLUMNS, columns
 
 
 class HistoryLayoutTests(unittest.TestCase):
-    def test_history_column_weights_are_integers_for_tk_grid(self):
-        source = Path("ui/pages/clients_page.py").read_text(encoding="utf-8")
-        tree = ast.parse(source)
+    def test_cells_fit_and_never_overlap(self):
+        for section in COLUMNS:
+            for width in (510, 560, 640, 739, 740, 920, 1200, 1600):
+                with self.subTest(section=section, width=width):
+                    previous = 0
+                    for _, _, x, w in columns(section, width):
+                        self.assertGreaterEqual(x, previous)
+                        self.assertGreater(w, 45)
+                        self.assertLess(x + w, width)
+                        previous = x + w
 
-        weights = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Assign):
-                continue
-            for target in node.targets:
-                if isinstance(target, ast.Name) and target.id == "column_weights":
-                    value = ast.literal_eval(node.value)
-                    if len(value) == 8:
-                        weights.append(value)
-
-        self.assertGreaterEqual(len(weights), 2)
-        for weight_list in weights:
-            self.assertTrue(all(isinstance(weight, int) for weight in weight_list))
-
-
-if __name__ == "__main__":
-    unittest.main()
+    def test_compact_history_keeps_progress_and_amount(self):
+        compact = [key for key, *_ in columns("clients", 540)]
+        self.assertEqual(compact, ["id", "client", "repair_status", "total"])
+        self.assertIn("payment_status", [key for key, *_ in columns("clients", 950)])

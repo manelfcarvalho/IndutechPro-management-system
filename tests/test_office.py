@@ -1,0 +1,62 @@
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from database.db_manager import DatabaseManager
+from database.office import Query, overview, read
+from database.pricing import estimate, quantity
+from scripts.demo import seed
+
+
+class OfficeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        DatabaseManager._instance = None
+        self.db = DatabaseManager(str(Path(temp.name) / "database" / "demo.db"))
+        seed(self.db)
+
+    def tearDown(self):
+        self.db.close_connection()
+        DatabaseManager._instance = None
+
+    def test_query_by_number_and_accent_insensitive_words(self):
+        self.assertEqual(read(self.db, Query("clients", "#12"))[0][0]["id"], 12)
+        self.assertEqual(read(self.db, Query("clients", "alimentacao ficticio"))[1], 16)
+        self.assertEqual(read(self.db, Query("stock", "rele"))[1], 1)
+        self.assertEqual(read(self.db, Query("client_list", "ficticio 32"))[1], 1)
+
+    def test_counters_match_lists(self):
+        summary = overview(self.db, 7)
+        self.assertEqual(summary["active"], read(self.db, Query("clients", mode="Em curso"))[1])
+        self.assertEqual(summary["low"], read(self.db, Query("stock", mode="A encomendar"))[1])
+        self.assertEqual(len(summary["series"]), 7)
+        self.assertEqual(summary["series"][-1][0], date.today())
+        self.assertEqual(read(self.db, Query("clients", mode="Entregue", payment="Pendente"))[1], 5)
+
+    def test_pagination_dates_and_sorting(self):
+        rows, n, start = read(self.db, Query("clients", order="id", desc=True, offset=100))
+        self.assertEqual((len(rows), n, start), (12, 32, 20))
+        self.assertEqual(rows[-1]["id"], 1)
+        today = str(date.today())
+        self.assertEqual(read(self.db, Query("clients", start=today, end=today))[1], 1)
+
+    def test_quote_includes_highest_shipping_bracket(self):
+        rates = {"labor1": 30, "electricity": 0.50, "test": 20}
+        result = estimate(
+            [(2, 10)],
+            "labor1",
+            quantity("1,5", "Horas"),
+            2,
+            9,
+            1,
+            rates,
+            [{"max_weight": 2, "price": 5}, {"max": 5, "price": 10}],
+        )
+        self.assertEqual(result, (20, 45, 1, 10, 20, 96, 22.08, 118.08))
+
+    def test_invalid_inputs_not_silently_discarded(self):
+        for raw in ("nan", "inf", "-0,1", "x", ""):
+            with self.assertRaises(ValueError):
+                quantity(raw, "Horas")

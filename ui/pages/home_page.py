@@ -99,7 +99,7 @@ class HomePage(ctk.CTkFrame):
 
         title_label = ctk.CTkLabel(
             title_stack,
-            text="Dashboard",
+            text="Relatórios",
             font=font(27, "bold"),
             text_color=TEXT,
             anchor="w",
@@ -108,7 +108,7 @@ class HomePage(ctk.CTkFrame):
 
         subtitle_label = ctk.CTkLabel(
             title_stack,
-            text="Oficina hoje · indicadores por período abaixo",
+            text="Comparação de períodos e margem estimada",
             font=font(12),
             text_color=TEXT_MUTED,
             anchor="w",
@@ -154,8 +154,8 @@ class HomePage(ctk.CTkFrame):
             if key == self.selected_period:
                 button.configure(
                     fg_color=PRIMARY,
-                    hover_color="#1D4ED8",
-                    text_color="#ffffff",
+                    hover_color="#FF946B",
+                    text_color="#23170F",
                 )
             else:
                 button.configure(

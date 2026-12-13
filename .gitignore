@@ -60,3 +60,5 @@ desktop.ini
 backups/
 assets/repairs/
 *.db-journal
+
+.venv-demo

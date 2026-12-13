@@ -1,30 +1,31 @@
 """Shared visual styling for the Indutechpro desktop UI."""
 
 import customtkinter as ctk
+from ui import kit
 
 
-FONT_FAMILY = "Segoe UI"
+FONT_FAMILY = kit.FAMILY
 
-PAGE_BG = "#151617"
-PANEL_BG = "#202124"
+PAGE_BG = kit.BG
+PANEL_BG = kit.PANEL
 PANEL_ALT_BG = "#242424"
-BORDER = "#35363a"
-TEXT = "#f5f5f5"
-TEXT_MUTED = "#b8b8b8"
-TEXT_SUBTLE = "#8f949c"
+BORDER = kit.EDGE
+TEXT = kit.INK
+TEXT_MUTED = kit.MUTED
+TEXT_SUBTLE = kit.FAINT
 
 BRAND = "#FF5722"
 BRAND_HOVER = "#E64A19"
-PRIMARY = "#2563EB"
-PRIMARY_HOVER = "#1D4ED8"
+PRIMARY = kit.ORANGE
+PRIMARY_HOVER = "#FF946B"
 SUCCESS = "#16A34A"
 SUCCESS_HOVER = "#15803D"
 WARNING = "#F59E0B"
 WARNING_HOVER = "#D97706"
 DANGER = "#DC2626"
 DANGER_HOVER = "#B91C1C"
-SECONDARY = "#1a2027"
-SECONDARY_HOVER = "#232a33"
+SECONDARY = kit.SOFT
+SECONDARY_HOVER = kit.HOVER
 
 
 def font(size=13, weight="normal"):
@@ -85,7 +86,7 @@ def button_style(role="primary", compact=False):
         "corner_radius": 8 if not compact else 7,
         "fg_color": fg_color,
         "hover_color": hover_color,
-        "text_color": "#ffffff",
+        "text_color": "#201611" if role in ("primary","brand","warning") else "#ffffff",
         "height": 30 if compact else 34,
         "border_width": 0,
     }

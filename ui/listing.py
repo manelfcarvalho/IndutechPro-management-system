@@ -1,0 +1,319 @@
+"""Shared list behaviour for repairs, customers and parts."""
+
+from datetime import date, timedelta
+from tkinter import messagebox
+
+import customtkinter as c
+
+from database.office import STAGES, Query, read
+from ui import kit as k
+from ui import workshop
+from ui.grid import Grid
+from ui.utils import run_db_operation
+
+
+class Listing(c.CTkFrame):
+    size = 20
+
+    def __init__(self, parent, app):
+        super().__init__(parent, fg_color=k.BG, corner_radius=0)
+        self.app = app
+        self.offset = 0
+        self.generation = 0
+        self.start = self.end = ""
+        self.pending = None
+        self.mode = self.payment = None
+        self.low = c.IntVar()
+        self.current_edit_id = None
+        section = self.section
+        title, subtitle = {
+            "clients": ("Reparações", "Histórico, prazos e pagamentos"),
+            "client_list": ("Clientes", "Contactos e histórico de obras"),
+            "stock": ("Stock", "Peças, fornecedores e movimentos"),
+        }[section]
+        top = k.heading(self, title, subtitle)
+
+        def action(text, fn, role="normal", icon=None):
+            k.button(top, text, fn, role, icon).pack(side="right", padx=(7, 0))
+
+        if section == "clients":
+            action("Nova reparação", lambda: app.show_page("service"), "main", "plus")
+        elif section == "stock":
+            action("Nova peça", self.open_component_dialog, "main", "plus")
+            action("Entrada", self.open_fast_restock_dialog)
+        else:
+            action("Novo cliente", self.open_client_dialog, "main", "plus")
+            action("Importar Excel", self.import_from_excel)
+
+        panel = k.card(self)
+        panel.pack(fill="both", expand=True)
+        filters = k.frame(panel)
+        filters.pack(fill="x", padx=14, pady=14)
+        hint = {
+            "clients": "Cliente, equipamento, série ou #obra",
+            "stock": "Código, peça ou fornecedor",
+            "client_list": "Nome, telefone ou NIF",
+        }[section]
+        self.search_entry = k.field(filters, hint, width=180)
+        self.search_entry.pack(side="left", fill="x", expand=True)
+        self.search_entry.bind("<KeyRelease>", self.typed)
+        self.search_entry.bind("<Escape>", lambda e: self.reset())
+        k.button(filters, "", self.reset, "quiet", "close", 32).pack(side="right", padx=(4, 0))
+        if section == "clients":
+            filters = k.frame(panel)
+            filters.pack(fill="x", padx=14, pady=(0, 12))
+            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 155)
+            self.mode.pack(side="left")
+            self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 132)
+            self.payment.pack(side="left", padx=8)
+            self.period = k.menu(
+                filters,
+                ["Todas as datas", "Hoje", "Últimos 7 dias", "Últimos 30 dias", "Este mês", "Intervalo…"],
+                self.set_period,
+                167,
+            )
+            self.period.pack(side="left")
+        elif section == "stock":
+            self.mode = k.menu(filters, ["Todo o stock", "A encomendar", "Esgotado"], self.filtered, 135)
+            self.mode.pack(side="left", padx=(8, 0))
+            tools = k.frame(panel)
+            tools.pack(fill="x", padx=14, pady=(0, 10))
+            for title, fn in [
+                ("Inventário", lambda: workshop.inventory(self)),
+                ("Margem", self.open_margin_settings),
+                ("Importar Excel", self.import_from_excel),
+            ]:
+                k.button(tools, title, fn).pack(side="left", padx=(0, 6))
+        footer = k.frame(panel)
+        footer.pack(side="bottom", fill="x", padx=14, pady=10)
+        self.counter = k.label(footer, "", 12, k.MUTED)
+        self.counter.pack(side="left")
+        self.next = k.button(footer, "Seguinte", lambda: self.move(1))
+        self.next.pack(side="right")
+        self.previous = k.button(footer, "Anterior", lambda: self.move(-1), "quiet")
+        self.previous.pack(side="right", padx=6)
+        self.grid_view = Grid(panel, section, self.open_record, self.filtered, self.quick)
+        self.grid_view.pack(fill="both", expand=True, padx=2, pady=(0, 2))
+        self.refresh_data()
+
+    def move(self, delta):
+        self.offset = max(0, self.offset + self.size * delta)
+        self.refresh_data()
+
+    def typed(self, event):
+        if event.keysym == "Escape":
+            return
+        if self.pending:
+            self.after_cancel(self.pending)
+        self.generation += 1
+        self.pending = self.after(30 if event.keysym == "Return" else 170, self.filtered)
+
+    def filtered(self, *args):
+        self.offset = 0
+        self.refresh_data()
+
+    def reset(self, mode="", payment="", term=""):
+        self.search_entry.delete(0, "end")
+        if term:
+            self.search_entry.insert(0, term)
+        if self.mode:
+            self.mode.set(mode or self.mode.cget("values")[0])
+        if self.payment:
+            self.payment.set(payment or "Pagamentos")
+            self.period.set("Todas as datas")
+        self.start = self.end = ""
+        self.last_period = "Todas as datas"
+        self.grid_view.order = ""
+        self.grid_view.desc = False
+        self.filtered()
+
+    def set_period(self, period):
+        today = date.today()
+        if period == "Intervalo…":
+            from tkcalendar import DateEntry
+
+            win = workshop.window(self, "Intervalo de datas", "380x240")
+            self.period.set(getattr(self, "last_period", "Todas as datas"))
+            fields = []
+            for title in ("De", "Até"):
+                k.label(win, title).pack(pady=(12, 3))
+                item = DateEntry(win, date_pattern="dd/mm/yyyy", locale="pt_PT", width=22)
+                item.pack()
+                fields.append(item)
+
+            def apply():
+                a, b = (f.get_date() for f in fields)
+                if a > b:
+                    messagebox.showwarning(
+                        "Intervalo inválido", "A data final deve ser igual ou posterior à inicial.", parent=win
+                    )
+                    return
+                self.start, self.end = str(a), str(b)
+                self.last_period = f"{a:%d/%m/%y} – {b:%d/%m/%y}"
+                self.period.set(self.last_period)
+                win.destroy()
+                self.filtered()
+
+            k.button(win, "Aplicar", apply, "main").pack(pady=18)
+            return
+        self.last_period = period
+        self.start = str(
+            {
+                "Hoje": today,
+                "Últimos 7 dias": today - timedelta(days=6),
+                "Últimos 30 dias": today - timedelta(days=29),
+                "Este mês": today.replace(day=1),
+            }.get(period, "")
+        )
+        self.end = str(today) if self.start else ""
+        self.filtered()
+
+    def refresh_data(self, force=False):
+        self.generation += 1
+        request = self.generation
+        mode = self.mode.get() if self.mode else ""
+        self.low.set(int(mode in ("A encomendar", "Esgotado")))
+        q = Query(
+            self.section,
+            self.search_entry.get().strip(),
+            "" if mode.startswith("Todo") else mode,
+            self.payment.get() if self.payment and self.payment.get() != "Pagamentos" else "",
+            self.start,
+            self.end,
+            self.grid_view.order,
+            self.grid_view.desc,
+            self.offset,
+            self.size,
+        )
+        self.previous.configure(state="disabled")
+        self.next.configure(state="disabled")
+
+        def done(data, error):
+            if request != self.generation:
+                return
+            if error:
+                self.grid_view.show([], "Erro ao abrir a lista")
+                messagebox.showerror("Consulta", str(error))
+                return
+            rows, n, self.offset = data
+            self.grid_view.show(rows)
+            self.counter.configure(
+                text=f"{self.offset + 1} – {self.offset + len(rows)} de {n}" if n else "0 resultados"
+            )
+            self.previous.configure(state="normal" if self.offset else "disabled")
+            self.next.configure(state="normal" if self.offset + len(rows) < n else "disabled")
+
+        run_db_operation(self.app.root, lambda: read(self.app.db_manager, q), done)
+
+    def quick(self, row, key, event):
+        if key == "payment_status":
+            self.pay(row)
+            return True
+        if key == "repair_status":
+            import tkinter as tk
+
+            menu = tk.Menu(self, tearoff=0)
+            for stage in STAGES:
+                menu.add_command(label=stage, command=lambda s=stage: self.status(row, s))
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+                menu.destroy()
+            return True
+        return False
+
+    def status(self, row, stage):
+        if stage != row["repair_status"]:
+            self.write(lambda: self.app.db_manager.update_repair_status(row["id"], stage))
+
+    def pay(self, row):
+        paid = row["payment_status"] == "Pago"
+        prompt = "Voltar a marcar como pendente" if paid else "Confirmar pagamento"
+        if messagebox.askyesno(prompt, f"{prompt} da obra #{row['id']} de {row['client']}?"):
+            self.write(
+                lambda: self.app.db_manager.update_repair_payment_status(row["id"], "Pendente" if paid else "Pago")
+            )
+
+    def write(self, task):
+        def done(ok, error):
+            if not ok or error:
+                messagebox.showerror("Não foi possível guardar", str(error or "O registo já não existe."))
+            self.refresh_data()
+
+        run_db_operation(self.app.root, task, done)
+
+    def open_record(self, row):
+        win = workshop.window(
+            self,
+            {"clients": "Ficha de obra", "stock": "Componente", "client_list": "Ficha de cliente"}[self.section],
+            "490x565",
+        )
+        win.configure(fg_color=k.BG)
+        win.bind("<Escape>", lambda e: win.destroy())
+        content = k.frame(win)
+        content.pack(fill="both", expand=True, padx=22, pady=20)
+        name = row.get("client") or row.get("name")
+        k.label(
+            content,
+            f"#{row['id']:04d}    /    "
+            + {"clients": "REPARAÇÃO", "stock": "STOCK", "client_list": "CLIENTE"}[self.section],
+            11,
+            k.ORANGE,
+            True,
+        ).pack(anchor="w")
+        k.label(content, name, 21, k.INK, True, wraplength=430).pack(anchor="w", pady=(5, 14))
+        actions = k.frame(content)
+        actions.pack(side="bottom", fill="x", pady=(12, 0))
+        actions.grid_columnconfigure((0, 1), weight=1, uniform="buttons")
+        detail = c.CTkScrollableFrame(content, fg_color=k.PANEL, corner_radius=11)
+        detail.pack(fill="both", expand=True)
+
+        def info(title, value):
+            k.label(detail, title, 11, k.MUTED, True).pack(anchor="w", padx=12, pady=(12, 2))
+            k.label(detail, str(value or "—"), 14, wraplength=370, justify="left").pack(
+                anchor="w", padx=12, pady=(0, 6)
+            )
+
+        def action(index, text, fn, role="normal"):
+            def invoke():
+                win.destroy()
+                fn()
+
+            k.button(actions, text, invoke, role).grid(row=index // 2, column=index % 2, sticky="ew", padx=3, pady=3)
+
+        if self.section == "clients":
+            info("Equipamento", f"{row['problem_summary']}   ·   {row.get('device_imei') or 'Sem número de série'}")
+            info("Descrição", row["description"])
+            info("Valor líquido", f"{k.money(row['total'])}   ·   {row['payment_status']}")
+            info("Contacto", row.get("phone"))
+            info("Entrega prevista", row.get("due_date"))
+            info("Garantia até", row.get("warranty_until"))
+            selector = k.menu(actions, list(STAGES), lambda stage: (win.destroy(), self.status(row, stage)), 170)
+            selector.set(row["repair_status"])
+            selector.grid(row=0, column=0, sticky="ew", padx=3, pady=3)
+            action(
+                1, "Marcar pendente" if row["payment_status"] == "Pago" else "Registar pagamento", lambda: self.pay(row)
+            )
+            action(2, "Editar obra", lambda: self.open_edit_repair_window(row["id"]))
+            action(3, "Guardar PDF", lambda: self.generate_pdf(row), "main")
+            action(4, "Prazos e fotos", lambda: workshop.job(self, row))
+            action(5, "Ficha completa", lambda: self.show_repair_details(row))
+            action(6, "Eliminar obra", lambda: self.safe_delete(row), "danger")
+        elif self.section == "client_list":
+            for key, title in [("phone", "Telefone"), ("nif", "NIF"), ("address", "Morada")]:
+                info(title, row.get(key))
+            action(0, "Histórico e saldo", lambda: workshop.client_history(self, row))
+            action(1, "Nova reparação", lambda: self.app.new_for(row), "main")
+            action(2, "Editar cliente", lambda: self.open_client_dialog(row))
+            action(3, "Eliminar cliente", lambda: self.delete_client(row), "danger")
+        else:
+            info("Referência", row["code"])
+            info("Existências", f"{row['qty']} unidades   ·   Mínimo {row['minimum']}")
+            info("Compra / venda", k.money(row.get("preco_compra")) + "   /   " + k.money(row["price"]))
+            info("Fornecedor", row.get("supplier"))
+            info("Local", row.get("location"))
+            action(0, "Detalhes e anexos", lambda: self.edit_component(row["id"]))
+            action(1, "Entrada de stock", lambda: self.open_fast_restock_dialog(row), "main")
+            action(2, "Movimentos", lambda: workshop.inventory(self, row))
+            action(3, "Eliminar peça", lambda: self.delete_component(row["id"]), "danger")

@@ -55,3 +55,47 @@ def freeze(db, conn, repair_id):
     )[0]
     conn.execute("UPDATE repairs SET pricing=?,total=? WHERE id=?", (json.dumps(snapshot), net, repair_id))
     return net
+
+
+def quantity(raw, name):
+    """Ler números portugueses sem converter valores inválidos em zero."""
+    import math
+
+    try:
+        value = float(str(raw).strip().replace(",", "."))
+    except ValueError:
+        value = -1
+    if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{name} · indique um número igual ou superior a zero.")
+    return value
+
+
+def shipping(weight, rules):
+    if not rules or not weight:
+        return 0.0
+    steps = sorted((float(r.get("max", r.get("max_weight", 0))), float(r["price"])) for r in rules)
+    return next((price for limit, price in steps if weight <= limit), steps[-1][1])
+
+
+def estimate(parts, labor, hours, electricity, weight, tests, rates, rules):
+    lines = (
+        totals(*(line(n, price) for n, price in parts))[0],
+        line(hours, rates[labor]),
+        line(electricity, rates["electricity"]),
+        shipping(weight, rules),
+        line(tests, rates["test"]),
+    )
+    return lines + totals(*lines)
+
+
+def rates_for(db):
+    return {
+        name: float(db.get_setting(key, default))
+        for name, key, default in [
+            ("labor1", "labor_rate_1", "30"),
+            ("labor2", "labor_rate_2", "45"),
+            ("placas", "placas_price", "50"),
+            ("electricity", "electricity_rate", "0.5"),
+            ("test", "test_hourly_rate", "20"),
+        ]
+    }

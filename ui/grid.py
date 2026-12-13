@@ -1,0 +1,228 @@
+"""One drawing surface per table, with keyboard selection and adaptive columns."""
+
+import tkinter as tk
+from tkinter import font as tkfont
+
+import customtkinter as c
+
+from ui import kit as k
+
+# key, title, relative width, minimum available table width
+COLUMNS = {
+    "clients": [
+        ("id", "Obra", 9, 0),
+        ("client", "Cliente", 24, 0),
+        ("problem_summary", "Equipamento", 20, 740),
+        ("repair_status", "Progresso", 18, 0),
+        ("payment_status", "Pagamento", 14, 640),
+        ("total", "Líquido", 13, 0),
+    ],
+    "stock": [
+        ("code", "Código", 14, 0),
+        ("name", "Componente", 25, 0),
+        ("supplier", "Fornecedor", 18, 770),
+        ("location", "Local", 12, 650),
+        ("qty", "Stock", 13, 0),
+        ("price", "Venda", 11, 0),
+    ],
+    "client_list": [
+        ("name", "Nome", 30, 0),
+        ("phone", "Telemóvel", 19, 0),
+        ("nif", "NIF", 16, 0),
+        ("address", "Morada", 31, 670),
+    ],
+}
+SWATCHES = {
+    "Em Análise": (k.BLUE, "#223246"),
+    "Aguardar Peças": (k.GOLD, "#392F23"),
+    "Pronto a Entregar": (k.GREEN, "#1C382F"),
+    "Entregue": (k.MUTED, "#2B3038"),
+    "Pago": (k.GREEN, "#1C382F"),
+    "Pendente": (k.GOLD, "#392F23"),
+    "Esgotado": (k.RED, "#43282B"),
+    "Baixo": (k.GOLD, "#392F23"),
+}
+
+
+def columns(section, width):
+    active = [col for col in COLUMNS[section] if width >= col[3]]
+    total = sum(col[2] for col in active)
+    x = 14
+    result = []
+    for key, title, weight, _ in active:
+        w = (width - 55) * weight / total
+        result.append((key, title, x, w))
+        x += w
+    return result
+
+
+class Grid(c.CTkFrame):
+    def __init__(self, parent, section, open_item, sort=None, quick=None):
+        super().__init__(parent, fg_color=k.PANEL, corner_radius=0)
+        self.section = section
+        self.open_item = open_item
+        self.sort = sort
+        self.quick = quick
+        self.order = ""
+        self.desc = False
+        self.rows = []
+        self.index = -1
+        self.scale = self._get_widget_scaling()
+        self.rh = round(54 * self.scale)
+        self.fonts = [
+            tkfont.Font(family=k.FAMILY, size=-round(n * self.scale), weight=weight)
+            for n, weight in [(13, "normal"), (13, "bold"), (11, "normal"), (11, "bold")]
+        ]
+        self.head = tk.Canvas(self, height=round(34 * self.scale), bg=k.SOFT, highlightthickness=0, width=1)
+        self.head.pack(fill="x")
+        self.body = tk.Canvas(self, bg=k.PANEL, highlightthickness=0, height=1, width=1, takefocus=1)
+        bar = c.CTkScrollbar(self, width=11, command=self.body.yview, button_color=k.EDGE)
+        bar.pack(side="right", fill="y")
+        self.body.configure(yscrollcommand=bar.set, yscrollincrement=1)
+        self.body.pack(fill="both", expand=True)
+        self.body.bind("<Configure>", lambda e: self.draw())
+        self.body.bind("<Motion>", lambda e: self.select(self.row(e)))
+        self.body.bind("<Leave>", lambda e: self.select(-1))
+        self.body.bind("<Button-1>", self.click)
+        self.body.bind("<Return>", lambda e: self.activate(self.index))
+        self.body.bind("<Up>", lambda e: self.step(-1))
+        self.body.bind("<Down>", lambda e: self.step(1))
+        self.body.bind("<MouseWheel>", self.wheel)
+        for number, sign in [(4, -1), (5, 1)]:
+            self.body.bind(f"<Button-{number}>", lambda e, d=sign: self.body.yview_scroll(d * self.rh, "units"))
+        if sort:
+            self.head.configure(cursor="hand2")
+            self.head.bind("<Button-1>", self.sort_at)
+        self.message = "A carregar…"
+
+    def show(self, rows, message="Sem resultados. Experimente outra pesquisa."):
+        self.rows = rows
+        self.index = -1
+        self.message = message
+        self.body.yview_moveto(0)
+        self.draw()
+
+    def wheel(self, e):
+        amount = e.delta if k.sys.platform == "darwin" else e.delta / 120
+        self.body.yview_scroll(-int(amount * 32), "units")
+        self.select(self.row(e))
+        return "break"
+
+    def row(self, event):
+        return int(self.body.canvasy(event.y) // self.rh)
+
+    def select(self, index):
+        if not 0 <= index < len(self.rows):
+            index = -1
+        if index == self.index:
+            return
+        self.body.itemconfigure(f"r{self.index}", fill=k.PANEL)
+        self.index = index
+        self.body.itemconfigure(f"r{index}", fill="#292E36")
+        self.body.configure(cursor="hand2" if index >= 0 else "")
+
+    def step(self, delta):
+        if not self.rows:
+            return
+        self.select(max(0, min(self.index + delta, len(self.rows) - 1)))
+        top = self.body.canvasy(0)
+        target = self.index * self.rh
+        h = self.body.winfo_height()
+        if target < top or target + self.rh > top + h:
+            y = target if target < top else target + self.rh - h
+            self.body.yview_moveto(y / (self.rh * len(self.rows)))
+
+    def activate(self, i):
+        if 0 <= i < len(self.rows):
+            self.open_item(self.rows[i])
+
+    def column(self, x):
+        return next((key for key, _, a, w in self.cols if a <= x / self.scale < a + w), None)
+
+    def sort_at(self, event):
+        key = self.column(event.x)
+        if key and key != "address":
+            self.desc = self.order == key and not self.desc
+            self.order = key
+            self.sort()
+
+    def click(self, event):
+        self.body.focus_set()
+        i = self.row(event)
+        if i >= len(self.rows) or i < 0:
+            return
+        if self.quick and self.quick(self.rows[i], self.column(event.x), event):
+            return
+        self.activate(i)
+
+    def text(self, canvas, x, y, value, width, color=k.INK, font=0, anchor="w"):
+        face = self.fonts[font]
+        value = " ".join(str(value or "—").split())
+        limit = width * self.scale
+        if face.measure(value) > limit:
+            lo, hi = 0, len(value)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if face.measure(value[:mid] + "…") <= limit:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            value = value[:lo] + "…"
+        canvas.create_text(round(x * self.scale), round(y), text=value, font=face, anchor=anchor, fill=color)
+
+    def badge(self, x, y, value, w, kind):
+        fg, bg = SWATCHES.get(kind, (k.MUTED, k.SOFT))
+        s = self.scale
+        name = {"Pronto a Entregar": "Pronta", "Aguardar Peças": "Aguarda peças"}.get(value, value)
+        if self.fonts[3].measure(name) > (w - 28) * s:
+            name = {"Aguarda peças": "Peças", "Em Análise": "Análise"}.get(name, name)
+        width = min(w - 6, 29 + self.fonts[3].measure(name) / s)
+        self.body.create_line((x + 11) * s, y, (x + width - 11) * s, y, fill=bg, width=round(23 * s), capstyle="round")
+        self.body.create_oval((x + 8) * s, y - 2.5 * s, (x + 13) * s, y + 2.5 * s, fill=fg, outline="")
+        self.text(self.body, x + 18, y, name, width - 21, fg, 3)
+
+    def draw(self):
+        canvas = self.body
+        s = self.scale
+        width = canvas.winfo_width() / s
+        if width < 100:
+            return
+        self.cols = columns(self.section, width)
+        self.head.delete("all")
+        canvas.delete("all")
+        for key, title, x, w in self.cols:
+            arrow = (" ↓" if self.desc else " ↑") if self.order == key else ""
+            self.text(self.head, x, 17 * s, title + arrow, w - 2, k.MUTED, 3)
+        canvas.configure(scrollregion=(0, 0, width * s, len(self.rows) * self.rh))
+        if not self.rows:
+            self.text(canvas, width / 2, canvas.winfo_height() / 2, self.message, width - 20, k.MUTED, anchor="center")
+        for i, row in enumerate(self.rows):
+            y = (i + 0.5) * self.rh
+            canvas.create_rectangle(
+                0, i * self.rh, width * s, (i + 1) * self.rh, fill=k.PANEL, outline="", tags=f"r{i}"
+            )
+            canvas.create_line(12 * s, (i + 1) * self.rh - 1, width * s, (i + 1) * self.rh - 1, fill=k.EDGE)
+            for key, _, x, w in self.cols:
+                value = row.get(key)
+                if key in ("payment_status", "repair_status"):
+                    self.badge(x, y, value or "—", w, value)
+                elif key == "qty" and value < row["minimum"]:
+                    self.badge(x, y, str(value) + " un.", w, "Baixo" if value else "Esgotado")
+                elif key in ("total", "price"):
+                    self.text(canvas, x, y, k.money(value), w - 2, k.INK, 1)
+                elif key == "id":
+                    self.text(canvas, x, y, "#" + str(value), w - 4, k.MUTED, 1)
+                elif key in ("client", "name", "problem_summary"):
+                    sub = row.get({"client": "date", "name": "family", "problem_summary": "device_imei"}[key])
+                    if key == "client":
+                        sub = "/".join(str(sub)[:10].split("-")[::-1])
+                    self.text(
+                        canvas, x, y - 8 * s if sub else y, value, w - 10, k.INK, 0 if key == "problem_summary" else 1
+                    )
+                    if sub:
+                        self.text(canvas, x, y + 10 * s, sub, w - 10, k.MUTED, 2)
+                else:
+                    self.text(canvas, x, y, str(value) if value is not None else "", w - 8, k.MUTED)
+            canvas.create_line(
+                (width - 18) * s, y - 4 * s, (width - 14) * s, y, (width - 18) * s, y + 4 * s, fill=k.FAINT, width=2
+            )

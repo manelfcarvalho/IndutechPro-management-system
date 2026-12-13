@@ -3,51 +3,29 @@ Página de Gestão de Stock
 Permite adicionar, visualizar, pesquisar e editar componentes
 """
 
-import customtkinter as ctk
-from tkinter import messagebox, filedialog
-import pandas as pd
 import os
+import platform
 import shutil
 import subprocess
-import platform
+from tkinter import filedialog, messagebox
 from typing import Optional
+
+import customtkinter as ctk
 from PIL import Image, ImageTk
-from ui.utils import run_db_operation, run_db_operation_with_loading, get_base_path
+
+from ui.listing import Listing
 from ui.theme import (
     apply_modern_style,
-    create_button,
     create_action_button,
     create_action_footer,
     create_list_item,
-    create_page_header,
-    create_table_action_button,
-    create_table_actions_frame,
-    create_table_cell,
-    create_table_header,
-    create_table_row,
-    create_toolbar_button,
 )
+from ui.utils import get_base_path, run_db_operation
 
 
-class StockPage(ctk.CTkFrame):
-    """Página de gestão de stock"""
-    
-    def __init__(self, parent, app):
-        """
-        Inicializa a página de stock
-        
-        Args:
-            parent: Widget pai
-            app: Instância da aplicação principal
-        """
-        super().__init__(parent, fg_color="#151617")
-        self.app = app
-        self.current_data_hash = None  # Para evitar refreshes desnecessários
-        self.is_loading = False
+class StockPage(Listing):
+    section="stock"
 
-        self.setup_ui()
-        self.refresh_data()
-    
     def _get_margin_multiplier(self) -> float:
         """
         Retorna o multiplicador de margem baseado na configuração do utilizador.
@@ -64,138 +42,6 @@ class StockPage(ctk.CTkFrame):
             # Fallback para 30% se houver erro
             return 1.30
     
-    def setup_ui(self):
-        """Configura a interface da página de stock"""
-        # Título
-        _, buttons_frame = create_page_header(
-            self,
-            "Stock",
-            "Pesquisar, editar, importar e repor componentes.",
-        )
-        
-        # Botões (voltar, configurações, import/export)
-        
-        # Botão importar Excel (usa Master Excel, folha \"Stock\")
-        create_toolbar_button(buttons_frame, "Importar Excel", self.import_from_excel, role="primary", width=130)
-        
-        # Botão configurações de margem
-        create_toolbar_button(buttons_frame, "Configurar Margem", self.open_margin_settings, role="secondary", width=150)
-        
-        # Botão voltar
-        # Container principal (lista e pesquisa)
-        main_container = ctk.CTkFrame(self, fg_color="transparent")
-        main_container.pack(fill="both", expand=True, padx=20, pady=(8, 12))
-        
-        # Botão para adicionar novo componente
-        add_button_frame = ctk.CTkFrame(main_container, fg_color="transparent")
-        add_button_frame.pack(fill="x", pady=(0, 8))
-        
-        def safe_command(func):
-            """Wrapper que garante que comandos não bloqueiam o event loop"""
-            def wrapper(*args, **kwargs):
-                try:
-                    return func(*args, **kwargs)
-                except Exception as e:
-                    messagebox.showerror("Erro", f"Erro inesperado: {str(e)}")
-            return wrapper
-        
-        create_toolbar_button(
-            add_button_frame,
-            "Novo Componente",
-            safe_command(lambda: self.open_component_dialog()),
-            role="success",
-            width=170,
-        )
-        
-        # Botão para entrada rápida de stock
-        create_toolbar_button(
-            add_button_frame,
-            "Entrada de Stock",
-            safe_command(lambda: self.open_fast_restock_dialog()),
-            role="success",
-            width=170,
-        )
-        
-        # Lista e pesquisa
-        list_frame = ctk.CTkFrame(
-            main_container,
-            fg_color="#202124",
-            corner_radius=8,
-            border_width=1,
-            border_color="#35363a",
-        )
-        list_frame.pack(fill="both", expand=True)
-        from ui.pager import Pager
-        self.pager = Pager(list_frame, self.refresh_data, 20)
-
-        
-        # Barra de pesquisa
-        search_frame = ctk.CTkFrame(list_frame, fg_color="transparent")
-        search_frame.pack(fill="x", padx=18, pady=(16, 10))
-        
-        search_label = ctk.CTkLabel(
-            search_frame,
-            text="Pesquisar",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            text_color="#b8b8b8",
-        )
-        search_label.pack(side="left", padx=(0, 10))
-        
-        self.search_entry = ctk.CTkEntry(
-            search_frame,
-            placeholder_text="Código ou nome...",
-            font=ctk.CTkFont(size=14),
-            width=300,
-            height=34
-        )
-        self.search_entry.pack(side="left", fill="x", expand=True)
-
-        # Debounce manual para pesquisa (SEARCH_DELAY = 300ms)
-        self.SEARCH_DELAY = 300
-        self._search_after_id = None
-
-        def on_search_key_release(event=None):
-            """Dispara pesquisa com debounce para evitar queries excessivas."""
-            try:
-                if self._search_after_id is not None:
-                    self.after_cancel(self._search_after_id)
-                self._search_after_id = self.after(self.SEARCH_DELAY, lambda: self.refresh_data(force=True))
-            except Exception:
-                # Não deixar erros de debounce quebrar o event loop
-                pass
-
-        self.search_entry.bind("<KeyRelease>", on_search_key_release)
-        self.search_entry.bind("<Return>", lambda e: self.refresh_data(force=True))
-        
-        # Scrollable frame para a lista
-        scrollable_frame = ctk.CTkScrollableFrame(
-            list_frame,
-            fg_color="#151617",
-            corner_radius=8,
-            border_width=1,
-            border_color="#35363a",
-        )
-        scrollable_frame.pack(fill="both", expand=True, padx=18, pady=(0, 14))
-        
-        self.list_container = scrollable_frame
-        
-        self.low = ctk.CTkCheckBox(self.pager.bar, text="A encomendar", command=self.refresh_data)
-        self.low.pack(side="left")
-        from ui.workshop import inventory
-        ctk.CTkButton(self.pager.bar, text="Inventário", width=90,
-                      command=lambda: inventory(self)).pack(side="left", padx=6)
-
-        # Indicador de carregamento
-        self.loading_label = ctk.CTkLabel(
-            list_frame,
-            text="A carregar...",
-            font=ctk.CTkFont(size=14),
-            text_color=["#666666", "#999999"]
-        )
-
-        # Focar automaticamente a barra de pesquisa no arranque
-        self.after(100, self.search_entry.focus_set)
-
     def open_component_dialog(self, component_id: Optional[int] = None):
         """
         Abre diálogo para adicionar/editar componente com layout de 2 colunas
@@ -1343,7 +1189,7 @@ class StockPage(ctk.CTkFrame):
         
         run_db_operation(self.app.root, get_component, confirm_and_delete)
     
-    def open_fast_restock_dialog(self):
+    def open_fast_restock_dialog(self, initial=None):
         """
         Abre diálogo para entrada rápida de stock.
         Fluxo: Pesquisar/Scan -> Selecionar -> Inserir quantidade -> Guardar.
@@ -1666,6 +1512,9 @@ class StockPage(ctk.CTkFrame):
 
             search_entry.bind("<KeyRelease>", on_search_key_release)
             search_entry.bind("<Return>", on_search_return)
+            if initial:
+                search_entry.insert(0,initial["code"])
+                on_search_return()
 
             # Botão fechar
             apply_modern_style(dialog)
@@ -1673,193 +1522,6 @@ class StockPage(ctk.CTkFrame):
         except Exception as e:
             print(f"CRITICAL ERROR: Erro ao abrir Entrada de Stock: {e}")
             messagebox.showerror("Erro", f"Erro inesperado ao abrir Entrada de Stock:\n\n{e}")
-    
-    def refresh_data(self, force: bool = False):
-        search_term = self.search_entry.get().strip()
-        low = self.low.get()
-        request, offset, limit = self.pager.begin((search_term, low))
-
-        def db_operation():
-            return self.app.db_manager.search_stock_smart(search_term, limit, offset, low)
-
-        def callback(components, error):
-            if request != self.pager.request:
-                return
-            components = self.pager.finish(components)
-
-            self.is_loading = False
-            self.loading_label.pack_forget()
-            
-            if error:
-                messagebox.showerror("Erro", f"Erro ao carregar dados: {str(error)}")
-                return
-
-            # Calcular hash dos dados para evitar refresh desnecessário
-            import hashlib
-            data_str = str(sorted([(c["id"], c["code"], c["name"], c["price"], c["qty"]) for c in components]))
-            data_hash = hashlib.md5(data_str.encode()).hexdigest()
-            
-            # Se dados não mudaram e não é refresh forçado, não atualizar UI
-            if not force and data_hash == self.current_data_hash:
-                return  # Dados não mudaram, não precisa atualizar
-            
-            self.current_data_hash = data_hash
-            
-            # Limpar lista atual
-            for widget in self.list_container.winfo_children():
-                widget.destroy()
-            
-            # Se não há componentes, mostrar mensagem adequada
-            if not components:
-                if not search_term:
-                    text = "Sem componentes para este filtro."
-                else:
-                    text = "Nenhum componente encontrado"
-                no_data_label = ctk.CTkLabel(
-                    self.list_container,
-                    text=text,
-                    font=ctk.CTkFont(size=14),
-                    text_color="#8f949c"
-                )
-                no_data_label.pack(pady=50)
-                return
-            
-            # Criar cabeçalho da tabela
-            header_frame = create_table_header(
-                self.list_container,
-                ["Código", "Nome", "Família", "P. compra", "P. venda", "Qtd", "Ações"],
-                [1, 4, 2, 1, 1, 1, 2],
-                "stock_cols",
-                min_widths={6: 202},
-            )
-            
-            # Configurar pesos das colunas (Code:1, Name:4, Family:2, Preço Compra:1, Price:1, Qty:1, Actions:2)
-            
-            
-            
-            # Adicionar componentes (máx 10 resultados)
-            for component in components:
-                self.create_component_row(component)
-        
-        run_db_operation(self.app.root, db_operation, callback)
-    
-    def create_component_row(self, component: dict):
-        """Cria uma linha na lista para um componente"""
-        row_frame = create_table_row(
-            self.list_container,
-            [1, 4, 2, 1, 1, 1, 2],
-            "stock_cols",
-            min_widths={6: 202},
-        )
-        
-        # Configurar pesos das colunas (idêntico ao header)
-        
-        # Dados
-        code_label = create_table_cell(
-            row_frame,
-            text=component["code"],
-            column=0,
-            weight="bold",
-            text_color="#f5f5f5",
-        )
-        
-        # Nome (sem indicador visual de foto)
-        name_text = component["name"]
-        
-        name_label = create_table_cell(
-            row_frame,
-            text=name_text,
-            column=1,
-            text_color="#d7dbe0",
-        )
-        
-        # Família (Family)
-        family_text = component.get("family", "") or "—"  # Show "—" if empty
-        family_label = create_table_cell(
-            row_frame,
-            text=family_text,
-            column=2,
-            text_color="#8f949c" if not component.get("family") else "#c9ced6",
-        )
-        
-        # Preço de venda e preço de compra (preco_compra armazenado na BD)
-        selling_price = component["price"]
-        preco_compra = component.get("preco_compra", None)
-
-        # Se houver preço de compra na BD, usar; caso contrário, estimar a partir da margem
-        if preco_compra is None:
-            try:
-                default_margin = float(self.app.db_manager.get_setting("default_margin", "30"))
-                preco_compra = selling_price / (1 + default_margin / 100)
-            except Exception:
-                preco_compra = selling_price  # Fallback
-        
-        cost_label = ctk.CTkLabel(
-            row_frame,
-            text=f"{preco_compra:.2f} €",
-            font=ctk.CTkFont(size=12),
-            text_color="#c9ced6",
-            anchor="w"
-        )
-        cost_label.grid(row=0, column=3, padx=7, pady=8, sticky="ew")
-        
-        # Preço de Venda
-        price_label = ctk.CTkLabel(
-            row_frame,
-            text=f"{selling_price:.2f} €",
-            font=ctk.CTkFont(size=12, weight="bold"),
-            anchor="w",
-            text_color="#16A34A"
-        )
-        price_label.grid(row=0, column=4, padx=7, pady=8, sticky="ew")
-        
-        # Quantidade com alerta de stock baixo
-        qty = component["qty"]
-        is_low_stock = qty < component["minimum"]
-        
-        qty_label = ctk.CTkLabel(
-            row_frame,
-            text=str(qty),
-            font=ctk.CTkFont(size=12, weight="bold" if is_low_stock else "normal"),
-            anchor="w",
-            text_color="#DC2626" if is_low_stock else "#c9ced6"
-        )
-        qty_label.grid(row=0, column=5, padx=7, pady=8, sticky="ew")
-        
-        # Botões de ação
-        actions_frame = create_table_actions_frame(row_frame, row=0, column=6, padx=7, pady=6)
-        
-        # Wrappers seguros para os botões
-        def safe_edit_command(comp_id):
-            """Wrapper seguro para editar componente"""
-            try:
-                self.edit_component(comp_id)
-            except Exception as e:
-                messagebox.showerror("Erro", f"Erro ao editar componente: {str(e)}")
-        
-        def safe_delete_command(comp_id):
-            """Wrapper seguro para remover componente"""
-            try:
-                self.delete_component(comp_id)
-            except Exception as e:
-                messagebox.showerror("Erro", f"Erro ao remover componente: {str(e)}")
-        
-        # View/Details button
-        view_button = create_table_action_button(
-            actions_frame,
-            text="Detalhes",
-            command=lambda: safe_edit_command(component["id"]),  # Will open details window
-            role="primary",
-            width=90,
-        )
-        
-        delete_button = create_table_action_button(
-            actions_frame,
-            text="Remover",
-            command=lambda: safe_delete_command(component["id"]),
-            role="danger",
-            width=80,
-        )
     
     def import_from_excel(self):
         """Importa componentes de um ficheiro Excel (folha 'Stock' do Master Excel, se existir)"""
