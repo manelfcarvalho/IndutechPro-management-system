@@ -60,58 +60,6 @@ def _normalize_components_by_id(components: dict) -> dict:
     return normalized
 
 
-class LaborTypeSelector(ctk.CTkFrame):
-    """Button selector with the same get/set surface as CTkSegmentedButton."""
-
-    def __init__(self, parent, values, command):
-        super().__init__(parent, fg_color="transparent")
-        self.values = values
-        self.command = command
-        self.current_value = values[0] if values else ""
-        self.buttons = {}
-
-        for index, value in enumerate(values):
-            self.grid_columnconfigure(index, weight=1, uniform="labor_types")
-            button = ctk.CTkButton(
-                self,
-                text=value,
-                command=lambda selected=value: self.set(selected, trigger=True),
-                width=100,
-                font=ctk.CTkFont(size=12, weight="bold"),
-                height=34,
-                corner_radius=8,
-                border_width=1,
-                border_color="#35363a",
-            )
-            button._indutech_keep_style = True
-            button.grid(row=0, column=index, sticky="ew", padx=2)
-            self.buttons[value] = button
-
-        self._refresh()
-
-    def get(self):
-        return self.current_value
-
-    def set(self, value, trigger=False):
-        if value not in self.buttons:
-            return
-
-        self.current_value = value
-        self._refresh()
-        if trigger and self.command:
-            self.command(value)
-
-    def _refresh(self):
-        for value, button in self.buttons.items():
-            is_active = value == self.current_value
-            button.configure(
-                fg_color="#FF5722" if is_active else "#1a2027",
-                hover_color="#E64A19" if is_active else "#232a33",
-                text_color="#ffffff" if is_active else "#c9ced6",
-                border_color="#FF5722" if is_active else "#35363a",
-            )
-
-
 class ServicePage(ServiceDialogs, ctk.CTkFrame):
     """A single draft shared across three sections and a persistent cost summary."""
 
@@ -142,10 +90,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.lookup_ids = {"client_list": 0, "stock": 0}
         self.entries = {}
         self.load_rates()
-        head = k.heading(self, "Nova reparação", "A obra é criada em análise e com pagamento pendente.")
-        k.button(head, "Limpar", self.clear, "quiet").pack(side="right")
-        self.indicator = k.label(head, "Rascunho local", 11, k.MUTED)
-        self.indicator.pack(side="right", padx=5)
+        self.build_header()
         self.summary = k.card(self, width=238)
         self.summary.pack(side="right", fill="y", padx=(14, 0))
         self.summary.pack_propagate(False)
@@ -173,13 +118,22 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.build_parts(self.forms[self.tabs[1]])
         self.build_costs(self.forms[self.tabs[2]])
         self.select_tab(self.tabs[0])
-        self.restore_draft()
+        self.initialize_form()
         self.update_total()
+
+    def initialize_form(self):
+        self.restore_draft()
         self.after(10000, self.autosave)
 
+    def build_header(self):
+        head = k.heading(self, "Nova reparação", "A obra é criada em análise e com pagamento pendente.")
+        k.button(head, "Limpar", self.clear, "quiet").pack(side="right")
+        self.indicator = k.label(head, "Rascunho local", 11, k.MUTED)
+        self.indicator.pack(side="right", padx=5)
+
     def build_summary(self):
-        title = k.label(self.summary, "Orçamento", 17, k.INK, True)
-        title.pack(anchor="w", padx=15, pady=(16, 8))
+        self.summary_title = k.label(self.summary, "Orçamento", 17, k.INK, True)
+        self.summary_title.pack(anchor="w", padx=15, pady=(16, 8))
         self.submit_button = k.button(self.summary, "Registar reparação", self.submit_repair, "main")
         self.submit_button.pack(side="bottom", fill="x", padx=14, pady=(6, 15))
         self.next_step = k.button(self.summary, "Seguinte", self.advance, "normal", "arrow")
@@ -230,6 +184,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.pair(body, ("client_name", "Nome *", ""), ("client_phone", "Telefone *", ""))
         self.pair(body, ("client_nif", "NIF", ""), ("client_address", "Morada", ""))
         self.client_phone_entry.bind("<KeyRelease>", lambda e: setattr(self, "current_client_id", None), add="+")
+        self.build_equipment(body)
+
+    def build_equipment(self, body):
         self.section(body, "Equipamento")
         self.pair(body, ("problem_summary", "Tipo de equipamento *", ""), ("device_imei", "Série ou IMEI", ""))
         self.pair(body, ("warranty_number", "N.º de garantia", ""))
@@ -305,7 +262,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         token = self.lookup_ids[section]
 
         def display(data, error):
-            if token != self.lookup_ids[section]:
+            if not self.winfo_exists() or token != self.lookup_ids[section]:
                 return
             for child in holder.winfo_children():
                 child.destroy()
@@ -354,11 +311,14 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             child.destroy()
         self.select_tab("Identificação")
 
+    def available(self, item):
+        return item["qty"]
+
     def adjust(self, item, delta):
         parts = dict(self.selected_components)
         key = item["id"]
         n = parts.get(key, 0) + delta
-        if n > item["qty"] and delta > 0:
+        if n > self.available(item) and delta > 0:
             if messagebox.askyesno("Stock insuficiente", "Registar uma entrada desta peça?"):
                 self.open_quick_stock_entry(item)
             return
@@ -420,7 +380,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         parts = []
         for key, n in self.selected_components:
             part = self.components_cache.get(key)
-            if not part or part["qty"] < n:
+            if not part or self.available(part) < n:
                 raise ValueError("Verifique as quantidades no separador Peças.")
             parts.append((n, part["price"]))
         amounts = estimate(parts, labor, hours, elec, weight, tests, self.rates, self.rules)

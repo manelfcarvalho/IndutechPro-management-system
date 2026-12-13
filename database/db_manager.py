@@ -1226,7 +1226,7 @@ class DatabaseManager(ClientOperationsMixin):
             conn.commit()
             return cursor.rowcount > 0
     
-    def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any]) -> bool:
+    def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any], *, original=None, confirmed_net=None) -> bool:
         """
         Atualiza dados de uma reparação com validação de stock
         
@@ -1249,40 +1249,27 @@ class DatabaseManager(ClientOperationsMixin):
             with self.get_connection() as conn:
                 cursor = conn.cursor()
                 
-                # 1. Obter dados originais da reparação
-                cursor.execute("SELECT used_parts FROM repairs WHERE id = ?", (repair_id,))
-                row = cursor.fetchone()
-                if not row:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
+                current = self.get_repair_by_id(repair_id)
+                if not current:
                     raise ValueError(f"Reparação {repair_id} não encontrada")
-                
-                # sqlite3.Row doesn't have .get(), use index access
-                # Since we're selecting a single column, use row[0] and handle None
-                old_used_parts_str = row[0] if row[0] else ""
-                
-                # 2. Parse componentes antigos e novos
-                old_components = self._parse_used_parts(old_used_parts_str)
-                new_used_parts_str = new_data_dict.get("used_parts", old_used_parts_str)
-                new_components = self._parse_used_parts(new_used_parts_str)
-                
-                # 3. Normalizar para IDs: converter códigos para IDs se necessário
-                def normalize_to_ids(components_list):
-                    """Converte lista de (id_or_code, qty) para (id, qty)"""
-                    normalized = []
-                    for id_or_code, qty in components_list:
-                        if isinstance(id_or_code, int):
-                            # Já é um ID
-                            normalized.append((id_or_code, qty))
-                        else:
-                            # É um código, buscar ID
-                            component = self.get_component_by_code(id_or_code)
-                            if component:
-                                normalized.append((component.get("id"), qty))
-                            # Se não encontrar, ignorar (componente pode ter sido removido)
-                    return normalized
-                
-                old_components_normalized = normalize_to_ids(old_components)
-                new_components_normalized = normalize_to_ids(new_components)
-                
+                if original is not None and current != original:
+                    raise ValueError("Esta obra foi alterada. Volte a abrir a ficha antes de guardar.")
+
+                def resolve(text):
+                    if not text or not text.strip() or text.strip() == "Nenhum":
+                        return []
+                    parts = self.repair_parts(text)
+                    if not parts or any(part is None for _, _, part in parts):
+                        raise ValueError("Há peças da obra que já não constam do stock.")
+                    return [(part["id"], n) for ref, n, part in parts]
+
+                old_components_normalized = new_components_normalized = []
+                if "used_parts" in new_data_dict:
+                    old_components_normalized = resolve(current["used_parts"])
+                    new_components_normalized = resolve(new_data_dict["used_parts"])
+
                 # 4. Criar dicionários para facilitar lookup (usando IDs)
                 old_dict = {}
                 for comp_id, qty in old_components_normalized:
@@ -1311,23 +1298,12 @@ class DatabaseManager(ClientOperationsMixin):
                         continue
 
                     components_by_id[comp_id] = component
-                    if component:
-                        # Buscar componente por ID
-                        cursor.execute("SELECT id, name, qty FROM components WHERE id = ?", (comp_id,))
-                        component = cursor.fetchone()
-                        if not component:
-                            raise ValueError(f"Componente ID {comp_id} não encontrado na base de dados")
-                        
-                        # component is a dict, so .get() is safe
-                        current_stock = component["qty"]
-                        component_name = component["name"]
-                        
-                        if qty_needed > 0 and current_stock < qty_needed:
-                            raise ValueError(
-                                f"Stock insuficiente para '{component_name}'. "
-                                f"Só existem {current_stock} unidades, mas são necessárias {qty_needed}."
-                            )
-                
+                    if qty_needed > component["qty"]:
+                        raise ValueError(
+                            f"Stock insuficiente para {component['name']}. "
+                            f"Disponível {component['qty']} un. · necessário {qty_needed} un."
+                        )
+
                 # 6. Se validação passou, atualizar stock
                 for comp_id in all_ids:
                     old_qty = old_dict.get(comp_id, 0)
@@ -1368,6 +1344,7 @@ class DatabaseManager(ClientOperationsMixin):
                         values.append(value)
                 
                 if not set_clauses:
+                    conn.rollback()
                     return False
                 
                 values.append(repair_id)
@@ -1375,7 +1352,9 @@ class DatabaseManager(ClientOperationsMixin):
                 cursor.execute(sql, values)
                 if {"used_parts","hours_worked","labor_type","electricity_hours","transport_cost",
                     "horas_teste","preco_hora_teste"} & new_data_dict.keys():
-                    pricing.freeze(self, conn, repair_id)
+                    net = pricing.freeze(self, conn, repair_id)
+                    if confirmed_net is not None and net != confirmed_net:
+                        raise ValueError("O preço mudou. Reabra a obra para rever o orçamento.")
                 conn.commit()
                 
                 return cursor.rowcount > 0

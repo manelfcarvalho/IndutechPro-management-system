@@ -316,7 +316,7 @@ class Listing(c.CTkFrame):
             info("Compra / venda", k.money(row.get("preco_compra")) + "   /   " + k.money(row["price"]))
             info("Fornecedor", row.get("supplier"))
             info("Local", row.get("location"))
-            action(0, "Detalhes e anexos", lambda: self.edit_component(row["id"]))
+            action(0, "Editar peça e PDF", lambda: self.edit_component(row["id"]))
             action(1, "Entrada de stock", lambda: self.open_fast_restock_dialog(row), "main")
             action(2, "Movimentos", lambda: workshop.inventory(self, row))
             action(3, "Eliminar peça", lambda: self.delete_component(row["id"]), "danger")

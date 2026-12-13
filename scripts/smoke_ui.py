@@ -36,13 +36,13 @@ def main():
         )
         completed = []
 
-        def capture(size, name):
+        def capture(size, name, target=None):
             if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("INDUTECH_VIRTUAL_SCREEN") == "1":
                 from PIL import ImageGrab
 
                 out = Path("test_outputs")
                 out.mkdir(exist_ok=True)
-                root = app.root
+                root = target or app.root
                 x, y = root.winfo_rootx(), root.winfo_rooty()
                 ImageGrab.grab(
                     bbox=(x, y, x + root.winfo_width(), y + root.winfo_height()), xdisplay=os.environ["DISPLAY"]
@@ -57,7 +57,59 @@ def main():
             assert db.get_repair_by_id(33)["total"] == 35
             assert app.current_page_name == "clients"
             assert app.pages["clients"].search_entry.get() == "#33"
-            app.root.destroy()
+            from ui.repair_editor import RepairEditor
+            from ui.stock_editor import StockEditor
+
+            def check_editors():
+                editor = next(
+                    (
+                        child
+                        for win in app.root.winfo_children()
+                        for child in win.winfo_children()
+                        if isinstance(child, RepairEditor)
+                    ),
+                    None,
+                )
+                if editor is None:
+                    app.root.after(70, check_editors)
+                    return
+                capture("normal", "editar-obra", editor.win)
+                assert editor.reserved == {1: 1}
+                assert editor.total_value_label.cget("text") == "43,05 €"
+                editor.description_text.insert("end", " revista")
+                editor.submit_repair()
+                app.root.after(150, check_job)
+
+            def check_job():
+                if not db.get_repair_by_id(33)["description"].endswith("revista"):
+                    app.root.after(70, check_job)
+                    return
+                assert db.get_component_by_id(1)["qty"] == 1
+                assert db.get_repair_by_id(33)["total"] == 35
+                app.pages["stock"].open_component_details(1)
+                app.root.after(450, check_stock)
+
+            def check_stock():
+                editor = next((win for win in app.root.winfo_children() if isinstance(win, StockEditor)), None)
+                if editor is None:
+                    app.root.after(70, check_stock)
+                    return
+                capture("normal", "editar-peca", editor)
+                editor.entries["location"].insert(0, "A-12")
+                editor.submit()
+                app.root.after(150, finish)
+
+            def finish():
+                part = db.get_component_by_id(1)
+                if part["location"] != "A-12":
+                    app.root.after(70, finish)
+                    return
+                assert (part["price"], part["qty"]) == (5, 1)
+                completed.append("editors")
+                app.root.destroy()
+
+            app.pages["clients"].open_edit_repair_window(33)
+            app.root.after(450, check_editors)
 
         def advance():
             case = next(cases, None)
@@ -107,7 +159,7 @@ def main():
             db.close_connection()
         if failures:
             raise failures[0]
-        if len(completed) != 12 or app.current_page_name != "clients":
+        if len(completed) != 13 or app.current_page_name != "clients":
             raise RuntimeError("Navegação incompleta")
 
 
