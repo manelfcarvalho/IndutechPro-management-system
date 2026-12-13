@@ -13,7 +13,6 @@ import customtkinter as ctk
 from database.pricing import estimate, quantity
 from ui.listing import Listing
 from ui.pages.service_page import LaborTypeSelector
-from ui.pdf_exporter import generate_repair_pdf
 from ui.theme import (
     BORDER,
     BRAND,
@@ -154,27 +153,9 @@ class ClientsPage(Listing):
                 )
                 header_label.grid(row=0, column=i, padx=5, pady=8, sticky="ew")
 
-            # Parse components usando o método do db_manager (suporta ID:QTY e Code (Qty))
-            # Carregar códigos válidos para greedy matching (formato antigo)
-            all_components_for_parse = self.app.db_manager.get_all_components()
-            valid_codes = [c["code"] for c in all_components_for_parse] if all_components_for_parse else None
-            parsed_components = self.app.db_manager._parse_used_parts(used_parts, valid_codes=valid_codes)
-
-            for id_or_code, qty in parsed_components:
-                # Determinar se é ID ou código e buscar componente
-                if isinstance(id_or_code, int):
-                    # É um ID (formato novo)
-                    component = self.app.db_manager.get_component_by_id(id_or_code)
-                    if component:
-                        code = component.get("code", f"ID {id_or_code}")
-                        name = component.get("name", code)
-                    else:
-                        code = f"ID {id_or_code}"
-                        name = code
-                else:
-                    # É um código (formato antigo)
-                    code = id_or_code
-                    name = self.app.db_manager.get_component_name_by_code(code)
+            for ref, qty, component in self.app.db_manager.repair_parts(used_parts):
+                code = component["code"] if component else (f"ID {ref}" if isinstance(ref, int) else ref)
+                name = component["name"] if component else code
 
                 # Converter qty para string se necessário
                 qty_display = str(qty) if isinstance(qty, int) else str(qty)
@@ -358,8 +339,16 @@ class ClientsPage(Listing):
         # Carregar dados da reparação
         def load_repair_data():
             def db_operation():
-                # Não usar get_all_repairs() (agora é limitado); buscar diretamente por ID
-                return self.app.db_manager.get_repair_by_id(repair_id)
+                db = self.app.db_manager
+                repair = db.get_repair_by_id(repair_id)
+                if repair:
+                    repair = dict(repair)
+                    repair["parts"] = [
+                        dict(part, qty=qty)
+                        for _, qty, part in db.repair_parts(repair.get("used_parts"))
+                        if part is not None
+                    ]
+                return repair
 
             def callback(repair, error):
                 if error:
@@ -706,7 +695,6 @@ class ClientsPage(Listing):
                 component_results_frame.pack_forget()  # Ocultar inicialmente
 
                 # Variáveis para armazenar dados de componentes
-                all_components = []  # Lista completa de componentes (dicts)
                 search_timer = None  # Timer para debouncing
 
                 # Função para pesquisar componentes (executada após delay)
@@ -723,13 +711,25 @@ class ClientsPage(Listing):
                         component_results_frame.pack_forget()
                         return
 
-                    # Filtrar componentes que contêm o texto (case-insensitive)
-                    # Buscar em código ou nome
-                    filtered = [
-                        comp for comp in all_components
-                        if query in comp.get('code', '').lower() or query in comp.get('name', '').lower()
-                    ]
+                    from database.office import Query, read
 
+                    def display(data, error):
+                        if not edit_dialog.winfo_exists() or component_search_entry.get().strip().lower() != query:
+                            return
+                        if error:
+                            messagebox.showerror("Pesquisa", str(error), parent=edit_dialog)
+                            return
+                        show_matches(data[0])
+
+                    run_db_operation(
+                        self.app.root,
+                        lambda: read(self.app.db_manager, Query("stock", query, size=10), suggestions=True),
+                        display,
+                    )
+
+                def show_matches(filtered):
+                    for widget in component_results_frame.winfo_children():
+                        widget.destroy()
                     if not filtered:
                         # Nenhum resultado
                         no_results = ctk.CTkLabel(
@@ -776,8 +776,7 @@ class ClientsPage(Listing):
                     if search_timer:
                         edit_dialog.after_cancel(search_timer)
 
-                    # Agendar pesquisa após 300ms
-                    search_timer = edit_dialog.after(300, perform_component_search)
+                    search_timer = edit_dialog.after(150, perform_component_search)
 
                 # Bind KeyRelease no entry
                 component_search_entry.bind("<KeyRelease>", on_component_search)
@@ -813,80 +812,9 @@ class ClientsPage(Listing):
                     refresh_components_list()
                     update_parts_total()
 
-                # Carregar todos os componentes
-                def load_components_for_search():
-                    def db_operation():
-                        return self.app.db_manager.get_all_components()
-
-                    def callback(components, error):
-                        nonlocal all_components
-
-                        if error:
-                            messagebox.showerror("Erro", f"Erro ao carregar componentes: {str(error)}")
-                            return
-
-                        # Armazenar lista completa de componentes
-                        all_components = components
-
-                    run_db_operation(self.app.root, db_operation, callback)
-
-                # Carregar componentes
-                load_components_for_search()
-
-                # Parse componentes existentes da reparação
-                used_parts_str = repair.get("used_parts", "")
-                if used_parts_str and used_parts_str.strip() and used_parts_str.strip() != "Nenhum":
-                    # Carregar dados completos dos componentes
-                    def load_existing_components():
-                        def db_operation():
-                            # Buscar todos os componentes para lookup (por ID e por código)
-                            all_components_db = self.app.db_manager.get_all_components()
-                            component_lookup_by_code = {c["code"]: c for c in all_components_db}
-                            component_lookup_by_id = {c["id"]: c for c in all_components_db}
-
-                            # Obter lista de códigos válidos para greedy matching (formato antigo)
-                            valid_codes = [c["code"] for c in all_components_db] if all_components_db else None
-
-                            # Usar o método do db_manager para parse com greedy matching
-                            parsed_components = self.app.db_manager._parse_used_parts(used_parts_str, valid_codes=valid_codes)
-
-                            # Construir lista de componentes selecionados
-                            result = []
-                            for id_or_code, qty in parsed_components:
-                                comp = None
-
-                                # Determinar se é ID ou código
-                                if isinstance(id_or_code, int):
-                                    # É um ID (formato novo: ID:QTY)
-                                    comp = component_lookup_by_id.get(id_or_code)
-                                else:
-                                    # É um código (formato antigo: Code (Qty))
-                                    comp = component_lookup_by_code.get(id_or_code)
-
-                                if comp:
-                                    result.append({
-                                        "id": comp["id"],
-                                        "code": comp["code"],
-                                        "name": comp["name"],
-                                        "price": comp.get("price", 0.0),
-                                        "qty": qty
-                                    })
-                            return result
-
-                        def callback(components, error):
-                            if error:
-                                messagebox.showerror("Erro", f"Erro ao carregar componentes: {str(error)}")
-                            else:
-                                selected_components_list.extend(components)
-                                refresh_components_list()
-                                update_parts_total()
-
-                        run_db_operation(self.app.root, db_operation, callback)
-
-                    load_existing_components()
-                else:
-                    # Lista vazia, mostrar mensagem
-                    refresh_components_list()
+                selected_components_list.extend(repair["parts"])
+                refresh_components_list()
+                update_parts_total()
 
                 # Separador visual
                 separator = ctk.CTkFrame(scrollable, fg_color=BORDER, height=1)
@@ -1128,8 +1056,7 @@ class ClientsPage(Listing):
 
             run_db_operation(self.app.root, db_operation, callback)
 
-        # Carregar dados após um pequeno delay
-        self.after(100, load_repair_data)
+        load_repair_data()
 
     @staticmethod
     def _safe_invoice_filename_part(value, fallback: str) -> str:
@@ -1212,6 +1139,8 @@ class ClientsPage(Listing):
                         repair_with_rate["client_phone"] = client_data.get("phone", "")
 
                 # Passar db_manager para buscar preços de componentes
+                from ui.pdf_exporter import generate_repair_pdf
+
                 success = generate_repair_pdf(repair_with_rate, filename, db_manager=self.app.db_manager)
                 return {"success": success, "error": None}
             except ImportError as e:
@@ -1274,7 +1203,6 @@ class ClientsPage(Listing):
             db_operation,
             callback,
             loading_message="A gerar PDF...",
-            min_delay=0.6
         )
 
     # Botão Remover (com confirmação segura)

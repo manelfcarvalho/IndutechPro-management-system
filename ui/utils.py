@@ -6,7 +6,6 @@ Inclui threading helpers, debouncer e loading overlay
 import os
 import sys
 import threading
-import time
 import customtkinter as ctk
 from typing import Callable, Any, Optional
 
@@ -261,74 +260,17 @@ def run_db_operation_with_loading(
     db_func: Callable, 
     ui_callback: Callable,
     loading_message: str = "A carregar...",
-    min_delay: float = 0.6,
-    *args, 
+    show_after_ms: int = 160,
+    *args,
     **kwargs
 ):
-    """
-    Executa uma operação de base de dados com overlay de carregamento
-    Inclui delay artificial para feedback profissional
-    
-    Args:
-        root: Root window para agendar callbacks no main thread
-        parent_widget: Widget onde mostrar o overlay
-        db_func: Função da base de dados a executar
-        ui_callback: Callback para atualizar UI (recebe resultado, erro)
-        loading_message: Mensagem a mostrar no overlay
-        min_delay: Delay mínimo em segundos (padrão 0.6s)
-        *args, **kwargs: Argumentos para db_func
-    """
-    # Criar overlay
+    """Show progress only for slow jobs, without delaying work or completion."""
     overlay = LoadingOverlay(parent_widget, loading_message)
-    
-    def worker():
-        try:
-            # Mostrar overlay no main thread
-            root.after(0, overlay.show)
-            
-            # Pequeno delay para garantir que overlay aparece
-            time.sleep(0.1)
-            
-            # Pequeno delay para garantir que overlay aparece
-            time.sleep(0.1)
-            
-            # Executar operação de base de dados
-            start_time = time.time()
-            result = db_func(*args, **kwargs)
-            elapsed = time.time() - start_time
-            
-            # Garantir delay mínimo para feedback profissional (0.5s como solicitado)
-            if elapsed < min_delay:
-                time.sleep(min_delay - elapsed)
-            
-            # Esconder overlay e executar callback no main thread
-            def finish():
-                try:
-                    overlay.hide()
-                    ui_callback(result, None)
-                except Exception as e:
-                    overlay.hide()
-                    error_msg = str(e)  # Capture as string immediately
-                    root.report_callback_exception(type(e), e, e.__traceback__)
-                    ui_callback(None, e)
-            
-            root.after(0, finish)
-        except Exception as e:
-            # Capture exception message as string immediately (before closure)
-            error_msg = str(e)
-            error_obj = e  # Keep reference to exception object for callback
-            
-            # Esconder overlay e executar callback de erro
-            def error_finish():
-                try:
-                    overlay.hide()
-                    ui_callback(None, error_obj)
-                except Exception:
-                    overlay.hide()
-                    print(f"Error in error callback: {error_msg}")
-            
-            root.after(0, error_finish)
-    
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    return thread, overlay
+    pending = root.after(show_after_ms, overlay.show)
+
+    def finish(result, error):
+        root.after_cancel(pending)
+        overlay.hide()
+        ui_callback(result, error)
+
+    return run_db_operation(root, db_func, finish, *args, **kwargs), overlay

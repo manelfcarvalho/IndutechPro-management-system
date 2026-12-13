@@ -956,6 +956,11 @@ class HomePage(ctk.CTkFrame):
         if not value:
             return None
         text = str(value).strip()
+        if len(text) in (10, 19) and text[4] == "-":
+            try:
+                return datetime.fromisoformat(text)
+            except ValueError:
+                pass
         formats = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d/%m/%Y", "%d/%m/%Y %H:%M:%S")
         for date_format in formats:
             try:
@@ -1094,7 +1099,7 @@ class HomePage(ctk.CTkFrame):
 
             from ui.utils import run_db_operation_with_loading
             self.app.restoring = True
-            run_db_operation_with_loading(self.app.root, self.app.root, db_operation, callback, "A restaurar a base…", 0)
+            run_db_operation_with_loading(self.app.root, self.app.root, db_operation, callback, "A restaurar a base…", show_after_ms=0)
 
         except Exception as e:
             messagebox.showerror("Erro", f"Erro inesperado ao restaurar backup:\n\n{str(e)}")

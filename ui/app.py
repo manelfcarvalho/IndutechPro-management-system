@@ -122,16 +122,19 @@ class IndutechproApp:
             self.pages[key] = NAV[key][1](self.container, self)
         return self.pages[key]
 
-    def show_page(self, key):
+    def show_page(self, key, *, refresh=True):
         if self.restoring or not hasattr(self, "db_manager"):
             return
         existing = key in self.pages
         target = self.page(key)
-        if self.current_page_name:
-            self.pages[self.current_page_name].pack_forget()
+        previous = self.current_page_name
+        if previous and previous != key:
+            self.pages[previous].pack_forget()
         self.current_page_name = key
         target.pack(fill="both", expand=True)
         for name, widget in self.nav.items():
+            if previous and name not in (previous, key):
+                continue
             active = key == name
             color = k.ORANGE if active else k.MUTED
             widget.configure(
@@ -139,12 +142,12 @@ class IndutechproApp:
                 text_color=color,
                 image=k.icon("plus" if name == "service" else name, color, 17),
             )
-        if existing:
+        if refresh and (existing or key in ("clients", "client_list", "stock")):
             target.refresh_data()
         return target
 
     def browse(self, key, mode="", payment="", term=""):
-        self.show_page(key).reset(mode, payment, term)
+        self.show_page(key, refresh=False).reset(mode, payment, term)
 
     def open_result(self, key, row):
         page = self.show_page(key)
@@ -206,7 +209,7 @@ class IndutechproApp:
                 return [
                     (key, row)
                     for key in ("clients", "client_list", "stock")
-                    for row in read(self.db_manager, Query(key, term, size=3))[0]
+                    for row in read(self.db_manager, Query(key, term, size=3), suggestions=True)[0]
                 ]
 
             def display(items, error):

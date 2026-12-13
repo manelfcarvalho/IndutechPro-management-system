@@ -49,6 +49,26 @@ class OfficeTests(unittest.TestCase):
         today = str(date.today())
         self.assertEqual(read(self.db, Query("clients", start=today, end=today))[1], 1)
 
+    def test_search_pages_and_suggestions(self):
+        rows, total, start = read(self.db, Query("clients", "ficticio", order="id", offset=20))
+        self.assertEqual((len(rows), total, start), (12, 32, 20))
+        self.assertEqual([r["id"] for r in rows], list(range(21, 33)))
+        query = Query("clients", "fictício", size=3)
+        self.assertEqual(read(self.db, query, suggestions=True)[0], read(self.db, query)[0])
+        self.assertEqual(read(self.db, Query("clients", "impossivel", offset=50)), ([], 0, 0))
+
+    def test_search_after_change_and_legacy_parts(self):
+        self.assertEqual(read(self.db, Query("stock", "rele"))[1], 1)
+        with self.db.get_connection() as conn:
+            conn.execute("UPDATE components SET name='Pilhas' WHERE id=2")
+            conn.commit()
+        self.assertEqual(read(self.db, Query("stock", "rele"))[1], 0)
+        self.assertEqual(self.db.repair_parts("DEMO-02 (3)")[0][2]["name"], "Pilhas")
+        parts = self.db.repair_parts("2:3,1:2,99999:1")
+        self.assertEqual([(ref, qty) for ref, qty, _ in parts], [(2, 3), (1, 2), (99999, 1)])
+        self.assertIsNone(parts[-1][2])
+        self.assertEqual(parts[0][2]["name"], "Pilhas")
+
     def test_quote_includes_highest_shipping_bracket(self):
         rates = {"labor1": 30, "electricity": 0.50, "test": 20}
         result = estimate(

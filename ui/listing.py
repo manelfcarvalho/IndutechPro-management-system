@@ -94,7 +94,6 @@ class Listing(c.CTkFrame):
         self.previous.pack(side="right", padx=6)
         self.grid_view = Grid(panel, section, self.open_record, self.filtered, self.quick)
         self.grid_view.pack(fill="both", expand=True, padx=2, pady=(0, 2))
-        self.refresh_data()
 
     def move(self, delta):
         self.offset = max(0, self.offset + self.size * delta)
@@ -169,6 +168,9 @@ class Listing(c.CTkFrame):
         self.filtered()
 
     def refresh_data(self, force=False):
+        if self.pending:
+            self.after_cancel(self.pending)
+            self.pending = None
         self.generation += 1
         request = self.generation
         mode = self.mode.get() if self.mode else ""
@@ -298,7 +300,7 @@ class Listing(c.CTkFrame):
             )
             action(2, "Editar obra", lambda: self.open_edit_repair_window(row["id"]))
             action(3, "Guardar PDF", lambda: self.generate_pdf(row), "main")
-            action(4, "Prazos e fotos", lambda: workshop.job(self, row))
+            action(4, "Prazos e garantia", lambda: workshop.job(self, row))
             action(5, "Ficha completa", lambda: self.show_repair_details(row))
             action(6, "Eliminar obra", lambda: self.safe_delete(row), "danger")
         elif self.section == "client_list":

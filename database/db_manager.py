@@ -10,9 +10,11 @@ import threading
 import re
 import sys
 from datetime import datetime, timedelta
-from typing import List, Optional, Dict, Any
+from typing import TYPE_CHECKING, List, Optional, Dict, Any
 from contextlib import contextmanager
-import pandas as pd
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 from database.managers.clients import ClientOperationsMixin
 
@@ -466,6 +468,10 @@ class DatabaseManager(ClientOperationsMixin):
                 CREATE TABLE IF NOT EXISTS movements(
                     id INTEGER PRIMARY KEY, code TEXT, delta INTEGER, balance INTEGER,
                     reason TEXT, created TEXT DEFAULT (datetime('now','localtime')));
+                CREATE INDEX IF NOT EXISTS idx_movements_code_id ON movements(code, id);
+                CREATE INDEX IF NOT EXISTS idx_repairs_client_date ON repairs(client_id, date, id);
+                CREATE INDEX IF NOT EXISTS idx_components_name_nocase ON components(name COLLATE NOCASE, id);
+                CREATE INDEX IF NOT EXISTS idx_repairs_paid_at ON repairs(paid_at);
                 CREATE TRIGGER IF NOT EXISTS stock_change AFTER UPDATE OF qty ON components
                 WHEN NEW.qty != OLD.qty BEGIN
                     SELECT CASE WHEN NEW.qty < 0 THEN RAISE(ABORT,'Stock negativo') END;
@@ -658,6 +664,25 @@ class DatabaseManager(ClientOperationsMixin):
             row = cursor.fetchone()
             return dict(row) if row else None
     
+    def repair_parts(self, text):
+        """Resolve only the references on this repair, preserving legacy codes and order."""
+        with self.get_connection() as conn:
+            codes = None
+            if text and "(" in text:
+                codes = [r[0] for r in conn.execute("SELECT code FROM components")]
+            parts = self._parse_used_parts(text, valid_codes=codes)
+            found = {}
+            for column, kind in (("id", int), ("code", str)):
+                keys = list({ref for ref, _ in parts if isinstance(ref, kind)})
+                for start in range(0, len(keys), 500):
+                    batch = keys[start:start + 500]
+                    marks = ",".join("?" for _ in batch)
+                    rows = conn.execute(
+                        f"SELECT id, code, name, price FROM components WHERE {column} IN ({marks})", batch
+                    )
+                    found.update((row[column], dict(row)) for row in rows)
+            return [(ref, qty, found.get(ref)) for ref, qty in parts]
+
     def _parse_used_parts(self, used_parts_str: str, valid_codes: Optional[List[str]] = None) -> List[tuple]:
         """
         Parse used_parts string para extrair (id, qty) tuples ou (code, qty) para compatibilidade
@@ -1639,7 +1664,7 @@ class DatabaseManager(ClientOperationsMixin):
             return False
     
     # ========== EXPORTAÇÃO / IMPORTAÇÃO MASTER (EXCEL) ==========
-    def _read_excel_sheet(self, filename: str, preferred_sheet: str, dtype: Optional[Dict] = None, converters: Optional[Dict] = None) -> pd.DataFrame:
+    def _read_excel_sheet(self, filename: str, preferred_sheet: str, dtype: Optional[Dict] = None, converters: Optional[Dict] = None) -> "pd.DataFrame":
         """
         Lê um ficheiro Excel e devolve o DataFrame da folha pretendida.
         Se a folha especificada não existir, devolve a primeira folha.
@@ -1650,6 +1675,8 @@ class DatabaseManager(ClientOperationsMixin):
             dtype: Dicionário opcional de tipos de dados para colunas (ex: {'Código': str})
             converters: Dicionário opcional de funções conversoras para colunas (ex: {'Código': force_text})
         """
+        import pandas as pd
+
         with pd.ExcelFile(filename, engine="openpyxl") as xls:
             sheet_name = preferred_sheet if preferred_sheet in xls.sheet_names else xls.sheet_names[0]
             return pd.read_excel(xls, sheet_name=sheet_name, dtype=dtype, converters=converters)
@@ -1688,6 +1715,8 @@ class DatabaseManager(ClientOperationsMixin):
         - Stock
         - Reparacoes
         """
+        import pandas as pd
+
         try:
             with self.get_connection() as conn:
                 # Clientes
@@ -1959,6 +1988,8 @@ class DatabaseManager(ClientOperationsMixin):
         
         Usa SQL dinâmico para atualizar todas as colunas presentes no Excel.
         """
+        import pandas as pd
+
         df = self._read_excel_sheet(filename, "Clientes")
         
         # Normalizar nomes de colunas para lookup flexível (fallback)
@@ -2095,6 +2126,8 @@ class DatabaseManager(ClientOperationsMixin):
         CRITICAL: Preserva códigos exatamente como aparecem no Excel, sem conversões automáticas.
         """
         # STEP 1: Define converter function to force text conversion at read time
+        import pandas as pd
+
         def force_text(val):
             """Force any value to be treated as text string"""
             if val is None or pd.isna(val):
@@ -2376,6 +2409,8 @@ class DatabaseManager(ClientOperationsMixin):
         Upsert por ID (repairs.id) usando INSERT OR REPLACE.
         Usa SQL dinâmico para atualizar todas as colunas presentes no Excel.
         """
+        import pandas as pd
+
         df = self._read_excel_sheet(filename, "Reparacoes")
         
         # Normalizar nomes de colunas para lookup flexível (fallback)

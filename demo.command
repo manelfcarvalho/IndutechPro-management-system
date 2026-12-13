@@ -2,7 +2,7 @@
 set -eu
 cd -- "${0:A:h}"
 for interpreter in .venv-demo/bin/python .venv/bin/python python3; do
-    if "$interpreter" -c 'import tkinter, customtkinter, pandas, tkcalendar, reportlab, cryptography, openpyxl' 2>/dev/null; then
+    if "$interpreter" -c 'from importlib.util import find_spec; import tkinter, _tkinter; import sys; sys.exit(not all(find_spec(m) for m in "customtkinter pandas tkcalendar reportlab cryptography openpyxl PIL".split()))' 2>/dev/null; then
         exec "$interpreter" main.py --demo
     fi
 done

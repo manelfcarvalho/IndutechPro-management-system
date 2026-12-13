@@ -81,7 +81,8 @@ class Grid(c.CTkFrame):
         bar.pack(side="right", fill="y")
         self.body.configure(yscrollcommand=bar.set, yscrollincrement=1)
         self.body.pack(fill="both", expand=True)
-        self.body.bind("<Configure>", lambda e: self.draw())
+        self.resize_job = None
+        self.body.bind("<Configure>", self.schedule_draw)
         self.body.bind("<Motion>", lambda e: self.select(self.row(e)))
         self.body.bind("<Leave>", lambda e: self.select(-1))
         self.body.bind("<Button-1>", self.click)
@@ -182,7 +183,14 @@ class Grid(c.CTkFrame):
         self.body.create_oval((x + 8) * s, y - 2.5 * s, (x + 13) * s, y + 2.5 * s, fill=fg, outline="")
         self.text(self.body, x + 18, y, name, width - 21, fg, 3)
 
+    def schedule_draw(self, event):
+        if self.resize_job is None:
+            self.resize_job = self.after(32, self.draw)
+
     def draw(self):
+        if self.resize_job is not None:
+            self.after_cancel(self.resize_job)
+            self.resize_job = None
         canvas = self.body
         s = self.scale
         width = canvas.winfo_width() / s

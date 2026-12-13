@@ -11,7 +11,6 @@ from tkinter import filedialog, messagebox
 from typing import Optional
 
 import customtkinter as ctk
-from PIL import Image, ImageTk
 
 from ui.listing import Listing
 from ui.theme import (
@@ -67,18 +66,6 @@ class StockPage(Listing):
         # Variáveis para armazenar dados
         current_image_path = None
         current_datasheet_path = None
-        preview_image = None
-        
-        # Helper: Criar pastas necessárias
-        def ensure_folders():
-            """Garante que as pastas assets/components e assets/datasheets existem"""
-            base_path = get_base_path()
-            components_dir = os.path.join(base_path, "assets", "components")
-            datasheets_dir = os.path.join(base_path, "assets", "datasheets")
-            os.makedirs(components_dir, exist_ok=True)
-            os.makedirs(datasheets_dir, exist_ok=True)
-        
-        ensure_folders()
         
         # Helper: Abrir PDF de forma cross-platform
         def open_pdf_file(file_path):
@@ -147,14 +134,33 @@ class StockPage(Listing):
         family_entry = create_field(left_frame, "Família:", 2)
         supplier_entry = create_field(left_frame, "Fornecedor:", 3)  # New supplier field
         supplier_ref_entry = create_field(left_frame, "Ref. Fornecedor:", 4)  # New supplier ref field
-        cost_entry = create_field(left_frame, "Preço de Compra (€):", 5)
-        margin_entry = create_field(left_frame, "Margem (%):", 6)
-        price_entry = create_field(left_frame, "Preço de Venda (€):", 7)
+        right_frame = ctk.CTkFrame(
+            scrollable_content,
+            fg_color="#202124",
+            corner_radius=8,
+            border_width=1,
+            border_color="#35363a",
+        )
+        right_frame.grid(row=0, column=1, padx=(10, 0), pady=0, sticky="nsew")
+        right_frame.grid_columnconfigure(0, weight=1)
+
+        # Título
+        cost_title = ctk.CTkLabel(
+            right_frame,
+            text="Preços e stock",
+            font=ctk.CTkFont(size=18, weight="bold"),
+            text_color="#f5f5f5",
+        )
+        cost_title.pack(anchor="w", padx=16, pady=(16, 12))
+
+        cost_entry = create_field(right_frame, "Preço de Compra (€):", 5)
+        margin_entry = create_field(right_frame, "Margem (%):", 6)
+        price_entry = create_field(right_frame, "Preço de Venda (€):", 7)
         price_entry.configure(state="disabled")  # sempre desativado para evitar edição manual
-        qty_entry = create_field(left_frame, "Quantidade:", 8)
+        qty_entry = create_field(right_frame, "Quantidade:", 8)
         
         # Datasheet PDF
-        datasheet_frame = ctk.CTkFrame(left_frame, fg_color="transparent")
+        datasheet_frame = ctk.CTkFrame(right_frame, fg_color="transparent")
         datasheet_frame.pack(fill="x", padx=16, pady=(4, 10))
         
         datasheet_label = ctk.CTkLabel(
@@ -298,93 +304,6 @@ class StockPage(Listing):
         cost_entry.bind("<KeyRelease>", calculate_price)
         calculate_price()  # Calcular inicial
         
-        # ========== COLUNA DIREITA: MEDIA ==========
-        right_frame = ctk.CTkFrame(
-            scrollable_content,
-            fg_color="#202124",
-            corner_radius=8,
-            border_width=1,
-            border_color="#35363a",
-        )
-        right_frame.grid(row=0, column=1, padx=(10, 0), pady=0, sticky="nsew")
-        right_frame.grid_columnconfigure(0, weight=1)
-        
-        # Título
-        media_title = ctk.CTkLabel(
-            right_frame,
-            text="Foto do Produto",
-            font=ctk.CTkFont(size=18, weight="bold"),
-            text_color="#f5f5f5",
-        )
-        media_title.pack(anchor="w", padx=16, pady=(16, 12))
-        
-        # Preview da imagem (max 300x300, mantendo aspect ratio)
-        image_preview_label = ctk.CTkLabel(
-            right_frame,
-            text="Sem imagem",
-            font=ctk.CTkFont(size=12),
-            width=300,
-            height=300,
-            fg_color="#151617",
-            corner_radius=8
-        )
-        image_preview_label.pack(pady=(0, 15))
-        
-        # Botão para carregar foto
-        def load_image():
-            nonlocal current_image_path, preview_image
-            
-            file_path = filedialog.askopenfilename(
-                title="Selecionar Imagem",
-                filetypes=[("Imagens", "*.jpg *.jpeg *.png *.gif *.bmp"), ("Todos", "*.*")]
-            )
-            
-            if not file_path:
-                return
-            
-            try:
-                # Criar pasta assets/components/ se não existir
-                base_path = get_base_path()
-                components_dir = os.path.join(base_path, "assets", "components")
-                os.makedirs(components_dir, exist_ok=True)
-                
-                # Gerar nome único baseado no código (ou timestamp)
-                code = code_entry.get().strip()
-                if code:
-                    filename = f"{code}_{os.path.basename(file_path)}"
-                else:
-                    filename = f"img_{int(os.path.getmtime(file_path))}_{os.path.basename(file_path)}"
-                
-                # Caminho de destino
-                dest_path = os.path.join(components_dir, filename)
-                
-                # Copiar arquivo
-                shutil.copy2(file_path, dest_path)
-                
-                # Salvar caminho relativo (para compatibilidade com BD)
-                current_image_path = os.path.join("assets", "components", filename)
-                
-                # Carregar e exibir preview (max 300x300, mantendo aspect ratio)
-                img = Image.open(dest_path)
-                img.thumbnail((300, 300), Image.Resampling.LANCZOS)
-                # Calcular tamanho real mantendo aspect ratio
-                img_width, img_height = img.size
-                preview_image = ctk.CTkImage(light_image=img, dark_image=img, size=(img_width, img_height))
-                image_preview_label.configure(image=preview_image, text="")
-                
-            except Exception as e:
-                messagebox.showerror("Erro", f"Erro ao carregar imagem: {str(e)}")
-        
-        load_image_button = ctk.CTkButton(
-            right_frame,
-            text="Carregar Foto",
-            command=load_image,
-            font=ctk.CTkFont(size=13),
-            height=35,
-            width=180
-        )
-        load_image_button.pack()
-        
         # ========== BOTÕES DE AÇÃO (FIXED BOTTOM) ==========
         action_frame = create_action_footer(dialog, padx=16, pady=(0, 16))
         
@@ -526,28 +445,10 @@ class StockPage(Listing):
                         
                         qty_entry.insert(0, str(component.get("qty", 0)))
                         
-                        # Carregar imagem se existir
-                        img_path = component.get("image_path")
-                        if img_path:
-                            nonlocal current_image_path, preview_image
-                            current_image_path = img_path
-                            # Se for caminho absoluto, usar diretamente; caso contrário, usar get_base_path()
-                            if os.path.isabs(img_path):
-                                full_path = img_path
-                            else:
-                                base_path = get_base_path()
-                                full_path = os.path.join(base_path, img_path)
-                            
-                            if os.path.exists(full_path):
-                                try:
-                                    img = Image.open(full_path)
-                                    img.thumbnail((300, 300), Image.Resampling.LANCZOS)
-                                    img_width, img_height = img.size
-                                    preview_image = ctk.CTkImage(light_image=img, dark_image=img, size=(img_width, img_height))
-                                    image_preview_label.configure(image=preview_image, text="")
-                                except Exception as e:
-                                    pass  # Silenciosamente falhar se imagem não puder ser carregada
-                        
+                        # Manter a referência antiga sem abrir o ficheiro.
+                        nonlocal current_image_path
+                        current_image_path = component.get("image_path")
+
                         # Carregar datasheet PDF
                         datasheet = component.get("datasheet_path")
                         if datasheet:
@@ -564,8 +465,7 @@ class StockPage(Listing):
                 
                 run_db_operation(self.app.root, db_operation, callback)
             
-            # Carregar dados após um pequeno delay para garantir que a UI está pronta
-            dialog.after(100, load_component_data)
+            load_component_data()
     
     def open_margin_settings(self):
         """Abre diálogo para configurar margem padrão"""
@@ -702,7 +602,6 @@ class StockPage(Listing):
     def open_component_details(self, component_id: int):
         """
         Abre janela de detalhes do componente com modo View/Edit
-        Layout vertical: Foto grande no topo, campos abaixo
         
         Args:
             component_id: ID do componente
@@ -710,32 +609,21 @@ class StockPage(Listing):
         # Criar janela de detalhes
         details_window = ctk.CTkToplevel(self)
         details_window.title("Detalhes do Componente")
-        details_window.geometry("700x800")
-        details_window.minsize(600, 700)
+        details_window.geometry("700x620")
+        details_window.minsize(580, 460)
         details_window.resizable(True, True)
         details_window.transient(self)
         
         # Centralizar
         details_window.update_idletasks()
         x = (details_window.winfo_screenwidth() // 2) - (700 // 2)
-        y = (details_window.winfo_screenheight() // 2) - (800 // 2)
-        details_window.geometry(f"700x800+{x}+{y}")
+        y = (details_window.winfo_screenheight() // 2) - (620 // 2)
+        details_window.geometry(f"700x620+{x}+{y}")
         
         # Variáveis para armazenar dados
         current_image_path = None
         current_datasheet_path = None
-        preview_image = None
         is_edit_mode = False
-        
-        # Helper: Criar pastas necessárias
-        def ensure_folders():
-            base_path = get_base_path()
-            components_dir = os.path.join(base_path, "assets", "components")
-            datasheets_dir = os.path.join(base_path, "assets", "datasheets")
-            os.makedirs(components_dir, exist_ok=True)
-            os.makedirs(datasheets_dir, exist_ok=True)
-        
-        ensure_folders()
         
         # Helper: Abrir PDF de forma cross-platform
         def open_pdf_file(file_path):
@@ -754,67 +642,6 @@ class StockPage(Listing):
         scrollable_content.pack(fill="both", expand=True, padx=10, pady=10)
         scrollable_content.grid_columnconfigure(0, weight=1)
         
-        # ========== TOP: LARGE PHOTO (HERO) ==========
-        # Preview da imagem (Large: max height 250-300px, keeping aspect ratio)
-        image_preview_label = ctk.CTkLabel(
-            scrollable_content,
-            text="Sem imagem",
-            font=ctk.CTkFont(size=12),
-            width=400,
-            height=300,
-            fg_color=["#e0e0e0", "#2b2b2b"],
-            corner_radius=8
-        )
-        image_preview_label.pack(pady=(15, 15))
-        
-        # Botão para carregar/alterar foto (hidden in view mode)
-        def load_image():
-            nonlocal current_image_path, preview_image
-            
-            file_path = filedialog.askopenfilename(
-                title="Selecionar Imagem",
-                filetypes=[("Imagens", "*.jpg *.jpeg *.png *.gif *.bmp"), ("Todos", "*.*")]
-            )
-            
-            if not file_path:
-                return
-            
-            try:
-                base_path = get_base_path()
-                components_dir = os.path.join(base_path, "assets", "components")
-                os.makedirs(components_dir, exist_ok=True)
-                
-                code = code_entry.get().strip()
-                if code:
-                    filename = f"{code}_{os.path.basename(file_path)}"
-                else:
-                    filename = f"img_{int(os.path.getmtime(file_path))}_{os.path.basename(file_path)}"
-                
-                dest_path = os.path.join(components_dir, filename)
-                shutil.copy2(file_path, dest_path)
-                current_image_path = os.path.join("assets", "components", filename)
-                
-                # Load and display preview (max height 300px, keeping aspect ratio)
-                img = Image.open(dest_path)
-                img.thumbnail((400, 300), Image.Resampling.LANCZOS)
-                preview_image = ImageTk.PhotoImage(img)
-                image_preview_label.configure(image=preview_image, text="")
-                
-            except Exception as e:
-                messagebox.showerror("Erro", f"Erro ao carregar imagem: {str(e)}")
-        
-        load_image_button = ctk.CTkButton(
-            scrollable_content,
-            text="Alterar Foto",
-            command=load_image,
-            font=ctk.CTkFont(size=13),
-            height=35,
-            width=200
-        )
-        load_image_button.pack(pady=(0, 20))
-        load_image_button.pack_forget()  # Hidden initially (view mode)
-        
-        # ========== DATASHEET BUTTON (Below Photo) ==========
         def load_datasheet_pdf():
             nonlocal current_datasheet_path
             
@@ -985,7 +812,6 @@ class StockPage(Listing):
                 price_entry.configure(state="disabled")
                 
                 # Show upload buttons
-                load_image_button.pack(pady=(0, 20))
                 load_pdf_button.pack(pady=5)
                 
                 # Change button to "Guardar" (Save)
@@ -997,7 +823,6 @@ class StockPage(Listing):
                     entry.configure(state="disabled")
                 
                 # Hide upload buttons
-                load_image_button.pack_forget()
                 load_pdf_button.pack_forget()
                 
                 # Change button back to "Editar"
@@ -1122,32 +947,13 @@ class StockPage(Listing):
                     current_image_path = component.get("image_path")
                     current_datasheet_path = component.get("datasheet_path")
                     
-                    # Load and display image if exists (Large: max height 300px, keeping aspect ratio)
-                    if current_image_path:
-                        try:
-                            # Se for caminho absoluto, usar diretamente; caso contrário, usar get_base_path()
-                            if os.path.isabs(current_image_path):
-                                full_img_path = current_image_path
-                            else:
-                                base_path = get_base_path()
-                                full_img_path = os.path.join(base_path, current_image_path)
-                            
-                            if os.path.exists(full_img_path):
-                                img = Image.open(full_img_path)
-                                img.thumbnail((400, 300), Image.Resampling.LANCZOS)  # Large preview (max 400x300)
-                                preview_image = ImageTk.PhotoImage(img)
-                                image_preview_label.configure(image=preview_image, text="")
-                        except Exception as e:
-                            pass  # Silently fail if image can't be loaded
-                    
                     # Show PDF button if datasheet exists
                     if current_datasheet_path:
                         view_pdf_button.pack(pady=5)
             
             run_db_operation(self.app.root, db_operation, callback)
         
-        # Load data after a small delay
-        details_window.after(100, load_component_data)
+        load_component_data()
     
     def delete_component(self, component_id: int):
         """Remove um componente com confirmação segura"""

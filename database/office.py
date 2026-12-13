@@ -1,5 +1,7 @@
 """Read models for the workshop. No Tk or mutations here."""
 
+from array import array
+from functools import lru_cache
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -9,7 +11,10 @@ STAGES = ("Em Análise", "Aguardar Peças", "Pronto a Entregar", "Entregue")
 
 
 def normalize(value):
-    return "".join(c for c in unicodedata.normalize("NFD", str(value or "").casefold()) if not unicodedata.combining(c))
+    text = str(value or "").casefold()
+    if text.isascii():
+        return text
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
 @dataclass(frozen=True)
@@ -46,17 +51,19 @@ SOURCES = {
 }
 
 
-def read(db, q):
+def read(db, q, *, suggestions=False):
+    """Count and page exact results, or stop at the first page for autocomplete."""
     source, columns, fields, default, sorts = SOURCES[q.section]
-    where, args = [], []
+    where, args, words = [], [], []
     for word in q.term.split()[:12]:
         key = word.lstrip("#")
         if word.startswith("#") and key.isdecimal():
             where.append("r.id=?")
             args.append(key)
         else:
-            where.append("(" + " OR ".join(f"instr(fold({field}),?)" for field in fields.split()) + ")")
-            args.extend([normalize(word)] * len(fields.split()))
+            words.append(normalize(word))
+    if words:
+        where.append("matches(" + ",".join(fields.split()) + ")")
     if q.section == "stock" and q.mode:
         where.append("r.qty=0" if q.mode == "Esgotado" else "r.qty < r.minimum")
     if q.section == "clients":
@@ -81,16 +88,46 @@ def read(db, q):
     if q.order in sorts.split():
         order = f"r.{q.order} COLLATE NOCASE {'DESC' if q.desc else 'ASC'},r.id DESC"
     with db.get_connection() as conn:
-        conn.create_function("fold", 1, normalize, deterministic=True)
-        total = conn.execute(f"SELECT count(*) FROM {source}{condition}", args).fetchone()[0]
-        offset = min(max(0, q.offset), max(0, (total - 1) // q.size) * q.size)
-        rows = [
-            dict(r)
-            for r in conn.execute(
-                f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ? OFFSET ?", (*args, q.size, offset)
-            )
-        ]
-    return rows, total, offset
+        if words:
+            # Cache repeated names and descriptions for this scan only.
+            folded = lru_cache(maxsize=2048)(normalize)
+
+            def matches(*values):
+                text = " ".join(
+                    folded(v) if isinstance(v, str) and len(v) <= 160 else normalize(v) for v in values if v is not None
+                )
+                return all(word in text for word in words)
+
+            conn.create_function("matches", -1, matches)
+        try:
+            if suggestions:
+                rows = conn.execute(
+                    f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ?", (*args, q.size)
+                ).fetchall()
+                return [dict(row) for row in rows], len(rows), 0
+            if words:
+                # A compact 8-byte ID per hit avoids scanning the same text twice.
+                ids = array(
+                    "q", (r[0] for r in conn.execute(f"SELECT r.id FROM {source}{condition} ORDER BY {order}", args))
+                )
+                total = len(ids)
+            else:
+                table = source.split(" LEFT JOIN")[0]
+                total = conn.execute(f"SELECT count(*) FROM {table}{condition}", args).fetchone()[0]
+            offset = min(max(0, q.offset), max(0, (total - 1) // q.size) * q.size)
+            if not total:
+                return [], 0, 0
+            if words:
+                args = ids[offset : offset + q.size]
+                condition = " WHERE r.id IN (" + ",".join("?" for _ in args) + ")"
+            rows = conn.execute(
+                f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ? OFFSET ?",
+                (*args, q.size, 0 if words else offset),
+            ).fetchall()
+            return [dict(row) for row in rows], total, offset
+        finally:
+            if words:
+                conn.create_function("matches", -1, None)
 
 
 def overview(db, days):

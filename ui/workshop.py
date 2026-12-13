@@ -4,10 +4,10 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
+from ui.utils import run_db_operation
+
 
 def data_menu(page):
-    from ui.utils import run_db_operation
-
     db = page.app.db_manager
     win = window(page, "Dados e cópias", "460x320")
 
@@ -52,33 +52,74 @@ def window(page, title, size="740x530"):
 
 def client_history(page, client):
     win = window(page, client["name"])
-    with page.app.db_manager.get_connection() as conn:
-        rows = conn.execute(
-            "SELECT * FROM repairs WHERE client_id=? ORDER BY date DESC,id DESC", (client["id"],)
-        ).fetchall()
-    paid = sum(r["total"] for r in rows if r["payment_status"] == "Pago")
-    unpaid = sum(r["total"] for r in rows) - paid
-    ctk.CTkLabel(
-        win, text=f"{len(rows)} obras   ·   Pago {paid:.2f} €   ·   Por pagar {unpaid:.2f} €   (sem IVA)"
-    ).pack(pady=12)
-    box = ctk.CTkScrollableFrame(win)
-    box.pack(fill="both", expand=True, padx=14, pady=10)
-    for row in rows:
-        label = f"#{row['id']}   {row['date'][:10]}   {row['problem_summary']}   {row['device_imei']}   {row['repair_status']}   {row['total']:.2f} €"
-        ctk.CTkButton(box, anchor="w", text=label, command=lambda r=dict(row): job(page, r)).pack(fill="x", pady=3)
+    from ui.grid import Grid
+
+    db = page.app.db_manager
+    summary = ctk.CTkLabel(win, text="A carregar…")
+    summary.pack(pady=12)
+    table = Grid(win, "clients", lambda row: job(page, row))
+    table.pack(fill="both", expand=True, padx=14)
+    bar = ctk.CTkFrame(win, fg_color="transparent")
+    bar.pack(fill="x", padx=14, pady=10)
+    position = ctk.CTkLabel(bar, text="")
+    position.pack(side="left")
+    offset = 0
+    size = 20
+
+    def load(delta=0):
+        nonlocal offset
+        offset = max(0, offset + delta * size)
+        previous.configure(state="disabled")
+        following.configure(state="disabled")
+
+        def fetch():
+            with db.get_connection() as conn:
+                totals = conn.execute(
+                    "SELECT count(*), coalesce(sum(total),0), "
+                    "coalesce(sum(CASE WHEN payment_status='Pago' THEN total ELSE 0 END),0) "
+                    "FROM repairs WHERE client_id=?",
+                    (client["id"],),
+                ).fetchone()
+                rows = conn.execute(
+                    "SELECT id, client, date, problem_summary, device_imei, repair_status, payment_status, "
+                    "total, due_date, warranty_until FROM repairs WHERE client_id=? "
+                    "ORDER BY date DESC,id DESC LIMIT ? OFFSET ?",
+                    (client["id"], size, offset),
+                )
+                return totals, [dict(row) for row in rows]
+
+        def display(data, error):
+            if not win.winfo_exists():
+                return
+            if error:
+                summary.configure(text=str(error))
+                return
+            from ui.kit import money
+
+            (count, total, paid), rows = data
+            summary.configure(
+                text=f"{count} obras   ·   Pago {money(paid)}   ·   Por pagar {money(total - paid)}   (sem IVA)"
+            )
+            table.show(rows, "Sem obras registadas.")
+            position.configure(text=f"{offset + 1} – {offset + len(rows)} de {count}" if rows else "")
+            previous.configure(state="normal" if offset else "disabled")
+            following.configure(state="normal" if offset + len(rows) < count else "disabled")
+
+        run_db_operation(page.app.root, fetch, display)
+
+    following = ctk.CTkButton(bar, text="Seguinte", width=90, command=lambda: load(1))
+    following.pack(side="right")
+    previous = ctk.CTkButton(bar, text="Anterior", width=90, command=lambda: load(-1))
+    previous.pack(side="right", padx=6)
+    load()
 
 
 def job(page, repair):
     from datetime import date
-    from pathlib import Path
-    from tkinter import filedialog
-    from uuid import uuid4
-
-    from PIL import Image, ImageOps
 
     db = page.app.db_manager
     rid = repair["id"]
-    win = window(page, f"Obra #{rid} · {repair['client']}", "570x540")
+    win = window(page, f"Obra #{rid} · {repair['client']}", "400x250")
     fields = {}
     for key, title in [("due_date", "Entrega prevista"), ("warranty_until", "Garantia até")]:
         ctk.CTkLabel(win, text=title + " (AAAA-MM-DD)").pack()
@@ -102,31 +143,6 @@ def job(page, repair):
         page.refresh_data()
 
     ctk.CTkButton(win, text="Guardar datas", command=save).pack(pady=8)
-    folder = Path(db.db_path).parent.parent / "assets" / "repairs" / str(rid)
-    box = ctk.CTkScrollableFrame(win, orientation="horizontal", height=175)
-
-    def show(path):
-        with Image.open(path) as src:
-            image = ImageOps.contain(src, (200, 150))
-        preview = ctk.CTkImage(light_image=image, dark_image=image, size=image.size)
-        ctk.CTkButton(box, image=preview, text="", command=lambda: Image.open(path).show()).pack(side="left", padx=6)
-
-    def add():
-        path = filedialog.askopenfilename(parent=win, filetypes=[("Imagens", "*.png *.jpg *.jpeg")])
-        if path:
-            try:
-                folder.mkdir(parents=True, exist_ok=True)
-                dest = folder / (uuid4().hex + ".jpg")
-                with Image.open(path) as src:
-                    ImageOps.exif_transpose(src).convert("RGB").save(dest, quality=92)
-                show(dest)
-            except OSError as exc:
-                messagebox.showerror("Fotografia", str(exc), parent=win)
-
-    ctk.CTkButton(win, text="Adicionar fotografia", command=add).pack(pady=8)
-    box.pack(fill="x", padx=16)
-    for path in folder.glob("*.jpg"):
-        show(path)
 
 
 def inventory(page, initial=None):
@@ -142,6 +158,13 @@ def inventory(page, initial=None):
         table.heading(col, text=col)
         table.column(col, width=width)
     table.pack(fill="both", expand=True, padx=14)
+    bar = ctk.CTkFrame(win, fg_color="transparent")
+    bar.pack(fill="x", padx=14, pady=4)
+    status = ctk.CTkLabel(bar, text="")
+    status.pack(side="left")
+    offset = generation = 0
+    size = 40
+    timer = None
     form = ctk.CTkFrame(win)
     form.pack(fill="x", padx=14, pady=6)
     fields = []
@@ -150,12 +173,53 @@ def inventory(page, initial=None):
         entry = ctk.CTkEntry(form, width=100)
         fields.append(entry)
         entry.pack(side="left")
-    log = ctk.CTkTextbox(win, height=140)
+    log_bar = ctk.CTkFrame(win, fg_color="transparent")
+    log_bar.pack(fill="x", padx=14)
+    log_title = ctk.CTkLabel(log_bar, text="Movimentos")
+    log_title.pack(side="left")
+    log_start = log_generation = 0
+    log = ctk.CTkTextbox(win, height=105)
     log.pack(fill="x", padx=14, pady=8)
 
-    def load(event=None):
+    def load(event=None, delta=0, focus_id=None):
+        nonlocal timer, generation, offset
+        generation += 1
+        request = generation
+        if timer:
+            win.after_cancel(timer)
+        offset = 0 if event else max(0, offset + delta * size)
+        term, low, start = query.get(), page.low.get(), offset
+        previous.configure(state="disabled")
+        following.configure(state="disabled")
+
+        def run():
+            run_db_operation(
+                page.app.root,
+                lambda: db.search_stock_smart(term, size + 1, start, low),
+                lambda rows, error: display(rows, error, request, focus_id),
+            )
+
+        timer = win.after(150 if event else 0, run)
+
+    def display(rows, error, request, focus_id):
+        if request != generation or not win.winfo_exists():
+            return
+        if error:
+            status.configure(text=str(error))
+            return
         table.delete(*table.get_children())
-        for part in db.search_stock_smart(query.get(), -1, low=page.low.get()):
+        log_title.configure(text="Movimentos")
+        newer.configure(state="disabled")
+        older.configure(state="disabled")
+        log.configure(state="normal")
+        log.delete("1.0", "end")
+        log.configure(state="disabled")
+        for field in fields:
+            field.delete(0, "end")
+        previous.configure(state="normal" if offset else "disabled")
+        following.configure(state="normal" if len(rows) > size else "disabled")
+        status.configure(text=f"Peças {offset + 1} – {offset + min(len(rows), size)}" if rows else "Sem resultados")
+        for part in rows[:size]:
             table.insert(
                 "",
                 "end",
@@ -172,6 +236,10 @@ def inventory(page, initial=None):
                 ),
             )
 
+        if focus_id and table.exists(str(focus_id)):
+            table.selection_set(str(focus_id))
+            table.see(str(focus_id))
+
     def select(event):
         if not table.selection():
             return
@@ -179,12 +247,58 @@ def inventory(page, initial=None):
         for field, index in zip(fields, (4, 6, 2, 3)):
             field.delete(0, "end")
             field.insert(0, row[index])
+        movements()
+
+    def movements(direction=0):
+        nonlocal log_start, log_generation
+        selection = table.selection()
+        if not selection:
+            return
+        code = table.item(selection[0], "values")[0]
+        log_generation += 1
+        token = log_generation
+        log_start = max(0, log_start + 100 * direction) if direction else 0
+        start = log_start
+        older.configure(state="disabled")
+        newer.configure(state="disabled")
+        log_title.configure(text=f"{code} · A carregar…")
         log.configure(state="normal")
         log.delete("1.0", "end")
-        with db.get_connection() as conn:
-            for r in conn.execute("SELECT * FROM movements WHERE code=? ORDER BY id DESC", (row[0],)):
-                log.insert("end", f"{r['created']}    {r['reason']}    {r['delta']:+d}    Saldo {r['balance']}\n")
         log.configure(state="disabled")
+
+        def fetch():
+            with db.get_connection() as conn:
+                return conn.execute(
+                    "SELECT created,reason,delta,balance FROM movements WHERE code=? ORDER BY id DESC LIMIT 101 OFFSET ?",
+                    (code, start),
+                ).fetchall()
+
+        def display(rows, error):
+            if not win.winfo_exists() or token != log_generation or table.selection() != selection:
+                return
+            if error:
+                log_title.configure(text=str(error))
+                return
+            newer.configure(state="normal" if start else "disabled")
+            older.configure(state="normal" if len(rows) > 100 else "disabled")
+            log_title.configure(
+                text=f"{code} · Movimentos {start + 1} – {start + min(len(rows), 100)}" if rows else "Sem movimentos"
+            )
+            log.configure(state="normal")
+            log.insert(
+                "end",
+                "".join(
+                    f"{r['created']}    {r['reason']}    {r['delta']:+d}    Saldo {r['balance']}\n" for r in rows[:100]
+                ),
+            )
+            log.configure(state="disabled")
+
+        run_db_operation(page.app.root, fetch, display)
+
+    older = ctk.CTkButton(log_bar, text="Mais antigos", width=110, state="disabled", command=lambda: movements(1))
+    older.pack(side="right")
+    newer = ctk.CTkButton(log_bar, text="Mais recentes", width=110, state="disabled", command=lambda: movements(-1))
+    newer.pack(side="right", padx=6)
 
     def save():
         if not table.selection():
@@ -200,14 +314,15 @@ def inventory(page, initial=None):
             )
             conn.commit()
         page.refresh_data(force=True)
-        load()
+        load(focus_id=table.selection()[0])
 
+    following = ctk.CTkButton(bar, text="Seguinte", width=90, command=lambda: load(delta=1))
+    following.pack(side="right")
+    previous = ctk.CTkButton(bar, text="Anterior", width=90, command=lambda: load(delta=-1))
+    previous.pack(side="right", padx=6)
     ctk.CTkButton(form, text="Guardar", width=85, command=save).pack(side="right", padx=6)
     table.bind("<<TreeviewSelect>>", select)
     query.bind("<KeyRelease>", load)
     if initial:
         query.insert(0, initial["code"])
-    load()
-    if initial and table.exists(str(initial["id"])):
-        table.selection_set(str(initial["id"]))
-        table.see(str(initial["id"]))
+    load(focus_id=initial["id"] if initial else None)

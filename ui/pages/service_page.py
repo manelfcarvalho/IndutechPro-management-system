@@ -330,7 +330,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
 
         def run():
             if token == self.lookup_ids[section]:
-                run_db_operation(self.app.root, lambda: read(self.db, Query(section, term, size=5)), display)
+                run_db_operation(
+                    self.app.root, lambda: read(self.db, Query(section, term, size=5), suggestions=True), display
+                )
 
         if not term and not stock:
             holder.pack_forget()

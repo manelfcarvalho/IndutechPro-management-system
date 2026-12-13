@@ -83,7 +83,7 @@ Em desenvolvimento usar `python main.py --demo`. A demonstração cria 32 client
 ### Fluxos da oficina
 
 - Nova reparação guarda um rascunho local a cada dez segundos. O botão Registar reparação cria uma obra em análise. Os preços e o IVA da obra ficam guardados. Uma edição com recálculo pede confirmação. Obras anteriores usam o líquido histórico e indicam preços unitários apenas como referência.
-- No Histórico, abrir o menu da obra e escolher Prazos e fotos. Usar datas AAAA-MM-DD. Marcar Entregue quando o equipamento sair. Em Clientes, fazer duplo clique na linha para consultar obras e saldo.
+- Em Reparações, abrir a obra e escolher Prazos e garantia. Os ficheiros anteriores em `assets/repairs/` e `assets/components/` continuam preservados nas cópias completas. Usar datas AAAA-MM-DD. Marcar Entregue quando o equipamento sair. Em Clientes, selecionar a linha e abrir Histórico e saldo.
 - Em Stock, pesquisar por código, nome, fornecedor, referência ou localização. Um leitor que funcione como teclado pode preencher a pesquisa e enviar Enter. Inventário permite definir mínimos e consultar movimentos desde a migração. Selecionar A encomendar antes de abrir o inventário para filtrar faltas.
 - Os recebimentos são líquidos de IVA. A data de pagamento é registada a partir da migração. Registos antigos sem essa data usam a data de criação. A margem estimada deduz apenas o custo das peças. As contagens operacionais no topo referem-se a toda a oficina.
 
