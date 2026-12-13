@@ -22,9 +22,9 @@ GOLD = "#F3BE6C"
 BLUE = "#85B6FF"
 RED = "#FF8981"
 # Tk on macOS accepts PostScript names, including the intermediate weights.
-# CustomTkinter registers its bundled Roboto faces on Windows and Linux.
-FAMILY = "AvenirNext-Medium" if sys.platform == "darwin" else "Roboto"
-EMPHASIS = {"darwin": "AvenirNext-DemiBold", "win32": "Roboto Medium"}.get(sys.platform, FAMILY)
+# Use native Segoe weights on Windows and CustomTkinter’s Roboto on Linux.
+FAMILY = {"darwin": "AvenirNext-Medium", "win32": "Segoe UI"}.get(sys.platform, "Roboto")
+EMPHASIS = {"darwin": "AvenirNext-DemiBold", "win32": "Segoe UI Semibold"}.get(sys.platform, FAMILY)
 MOD = "Command" if sys.platform == "darwin" else "Control"
 
 
