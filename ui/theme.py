@@ -4,8 +4,6 @@ import customtkinter as ctk
 from ui import kit
 
 
-FONT_FAMILY = kit.FAMILY
-
 PAGE_BG = kit.BG
 PANEL_BG = kit.PANEL
 PANEL_ALT_BG = "#242424"
@@ -29,7 +27,7 @@ SECONDARY_HOVER = kit.HOVER
 
 
 def font(size=13, weight="normal"):
-    return ctk.CTkFont(family=FONT_FAMILY, size=size, weight=weight)
+    return kit.font(size, weight == "bold")
 
 
 def create_page_header(parent, title, subtitle=None):
@@ -398,6 +396,8 @@ def _configure_font(widget):
         current = widget.cget("font")
         size = current.cget("size") if hasattr(current, "cget") else 13
         weight = current.cget("weight") if hasattr(current, "cget") else "normal"
+        if kit.EMPHASIS != kit.FAMILY and hasattr(current, "cget") and current.cget("family") == kit.EMPHASIS:
+            weight = "bold"
         widget.configure(font=font(size=size, weight=weight))
     except Exception:
         pass

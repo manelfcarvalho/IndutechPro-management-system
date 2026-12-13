@@ -34,6 +34,7 @@ class IndutechproApp:
     def __init__(self):
         c.set_appearance_mode("dark")
         c.set_default_color_theme("dark-blue")
+        c.ThemeManager.theme["CTkFont"]["family"] = k.FAMILY
         self.root = c.CTk()
         self.root.configure(fg_color=k.BG)
         self.root.title("IndutechPro · Oficina")

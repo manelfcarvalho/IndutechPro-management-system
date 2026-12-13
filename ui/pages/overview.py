@@ -183,7 +183,7 @@ class Overview(c.CTkFrame):
                 )
             if len(series) == 7 or i % 5 == 2:
                 canvas.create_text(
-                    x, base + 15 * s, text=day.strftime("%d/%m"), font=(k.FAMILY, -int(11 * s)), fill=k.MUTED
+                    x, base + 15 * s, text=day.strftime("%d/%m"), font=k.canvas_font(-int(12 * s)), fill=k.MUTED
                 )
         if not any(n for _, n in series):
             canvas.create_text(w / 2, base / 2, text="Sem pagamentos neste período", fill=k.MUTED)
@@ -203,7 +203,7 @@ class Overview(c.CTkFrame):
             text=f"{day:%d/%m}    {k.money(value)}",
             fill=k.INK,
             tags="hover",
-            font=(k.FAMILY, -int(12 * self._get_widget_scaling()), "bold"),
+            font=k.canvas_font(-int(12 * self._get_widget_scaling()), True),
         )
         a, b, x, y = canvas.bbox(text)
         box = canvas.create_rectangle(a - 6, b - 4, x + 6, y + 4, fill=k.SOFT, outline=k.EDGE, tags="hover")

@@ -21,7 +21,10 @@ GREEN = "#68D4AC"
 GOLD = "#F3BE6C"
 BLUE = "#85B6FF"
 RED = "#FF8981"
-FAMILY = {"darwin": "Helvetica Neue", "win32": "Segoe UI"}.get(sys.platform, "DejaVu Sans")
+# Tk on macOS accepts PostScript names, including the intermediate weights.
+# CustomTkinter registers its bundled Roboto faces on Windows and Linux.
+FAMILY = "AvenirNext-Medium" if sys.platform == "darwin" else "Roboto"
+EMPHASIS = {"darwin": "AvenirNext-DemiBold", "win32": "Roboto Medium"}.get(sys.platform, FAMILY)
 MOD = "Command" if sys.platform == "darwin" else "Control"
 
 
@@ -30,7 +33,19 @@ def money(value):
 
 
 def font(size=13, bold=False):
-    return c.CTkFont(family=FAMILY, size=size, weight="bold" if bold else "normal")
+    family, weight = face(bold)
+    return c.CTkFont(family=family, size=size, weight=weight)
+
+
+def face(bold=False):
+    if bold:
+        return EMPHASIS, "bold" if EMPHASIS == FAMILY else "normal"
+    return FAMILY, "normal"
+
+
+def canvas_font(size, bold=False):
+    family, weight = face(bold)
+    return family, size, weight
 
 
 def frame(parent, color="transparent", **kw):

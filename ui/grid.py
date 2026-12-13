@@ -70,8 +70,9 @@ class Grid(c.CTkFrame):
         self.scale = self._get_widget_scaling()
         self.rh = round(54 * self.scale)
         self.fonts = [
-            tkfont.Font(family=k.FAMILY, size=-round(n * self.scale), weight=weight)
-            for n, weight in [(13, "normal"), (13, "bold"), (11, "normal"), (11, "bold")]
+            tkfont.Font(family=family, size=-round(n * self.scale), weight=weight)
+            for n in (14, 12)
+            for family, weight in (k.face(), k.face(True))
         ]
         self.head = tk.Canvas(self, height=round(34 * self.scale), bg=k.SOFT, highlightthickness=0, width=1)
         self.head.pack(fill="x")

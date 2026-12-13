@@ -461,7 +461,7 @@ class HomePage(ctk.CTkFrame):
                 y,
                 text=self._short_money(value),
                 fill="#8f949c",
-                font=("Segoe UI", 8),
+                font=k.canvas_font(9),
                 anchor="e",
             )
 
@@ -485,7 +485,7 @@ class HomePage(ctk.CTkFrame):
                     height - 14,
                     text=label,
                     fill="#9aa0a8",
-                    font=("Segoe UI", 8),
+                    font=k.canvas_font(9),
                     anchor="n",
                 )
 
@@ -567,7 +567,7 @@ class HomePage(ctk.CTkFrame):
                 y,
                 text=self._short_money(value),
                 fill="#8f949c",
-                font=("Segoe UI", 8),
+                font=k.canvas_font(9),
                 anchor="e",
             )
 
@@ -587,7 +587,7 @@ class HomePage(ctk.CTkFrame):
                     height - 18,
                     text=label,
                     fill="#9aa0a8",
-                    font=("Segoe UI", 8),
+                    font=k.canvas_font(9),
                     anchor="n",
                 )
 
@@ -679,7 +679,7 @@ class HomePage(ctk.CTkFrame):
             height / 2,
             text=text,
             fill=text_color,
-            font=("Segoe UI", 9, "bold"),
+            font=k.canvas_font(9, True),
             anchor="center",
         )
 
@@ -712,7 +712,7 @@ class HomePage(ctk.CTkFrame):
             bubble_y + bubble_h / 2,
             text=text,
             fill="#111827",
-            font=("Segoe UI", 9, "bold"),
+            font=k.canvas_font(9, True),
             tags=("hover",),
         )
 
@@ -780,7 +780,7 @@ class HomePage(ctk.CTkFrame):
             height / 2,
             text=text,
             fill=TEXT_SUBTLE,
-            font=("Segoe UI", 11, "bold"),
+            font=k.canvas_font(11, True),
             anchor="center",
         )
 
