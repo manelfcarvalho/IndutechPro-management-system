@@ -45,13 +45,6 @@ class StockPage(ctk.CTkFrame):
         self.current_data_hash = None  # Para evitar refreshes desnecessários
         self.is_loading = False
 
-        # Estado de paginação
-        self.current_page = 0
-        # Menos itens por página para reduzir lag de scroll/renderização
-        self.items_per_page = 25
-        self.total_pages = 1
-        self.total_items = 0
-        self.is_search_mode = False
         self.setup_ui()
         self.refresh_data()
     
@@ -172,6 +165,7 @@ class StockPage(ctk.CTkFrame):
                 pass
 
         self.search_entry.bind("<KeyRelease>", on_search_key_release)
+        self.search_entry.bind("<Return>", lambda e: self.refresh_data(force=True))
         
         # Scrollable frame para a lista
         scrollable_frame = ctk.CTkScrollableFrame(
@@ -1733,7 +1727,7 @@ class StockPage(ctk.CTkFrame):
             # Criar cabeçalho da tabela
             header_frame = create_table_header(
                 self.list_container,
-                ["Codigo", "Nome", "Familia", "Preco Compra", "Preco Venda", "Qtd", "Acoes"],
+                ["Código", "Nome", "Família", "P. compra", "P. venda", "Qtd", "Ações"],
                 [1, 4, 2, 1, 1, 1, 2],
                 "stock_cols",
                 min_widths={6: 150},

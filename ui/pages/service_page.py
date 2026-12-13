@@ -160,7 +160,8 @@ class ServicePage(ctk.CTkFrame):
         return True
 
     def autosave(self):
-        self.save_draft()
+        if not getattr(self.app, "restoring", False):
+            self.save_draft()
         self.after(10000, self.autosave)
 
     def restore_draft(self):
@@ -524,6 +525,7 @@ class ServicePage(ctk.CTkFrame):
             role="primary",
             height=42,
         )
+        self.submit_button = submit_button
         submit_button.pack(fill="x", padx=18, pady=(0, 14))
 
         # Lado direito: Seleção de componentes (modelo "carrinho de compras")
@@ -756,6 +758,11 @@ class ServicePage(ctk.CTkFrame):
             self._components_hash = None
 
         # Usar overlay de carregamento profissional
+        if self.selected_components:
+            self.components_cache.update(_normalize_components_by_id(
+                self.app.db_manager.get_components_by_ids([cid for cid, _ in self.selected_components])))
+            self.refresh_selected_list()
+            self.update_total()
         self.refresh_components_list(force=force, show_overlay=True)
 
     def refresh_components_list(self, force: bool = False, show_overlay: bool = False):
@@ -1400,7 +1407,7 @@ class ServicePage(ctk.CTkFrame):
         except:
             rate = 30.0
 
-        labor_total = qty * rate
+
 
         # Calcular custo de eletricidade
         try:
@@ -1418,7 +1425,7 @@ class ServicePage(ctk.CTkFrame):
         except:
             elec_rate = 0.50
 
-        elec_total = elec_hours * elec_rate
+
 
         # Calcular custo de transporte
         try:
@@ -1442,12 +1449,12 @@ class ServicePage(ctk.CTkFrame):
                     if horas_teste > 0:
                         # Usar taxa global configurada
                         preco_hora_teste = self.load_hourly_rate()
-                        test_total = horas_teste * preco_hora_teste
+                        test_total = line(horas_teste, preco_hora_teste)
             except (ValueError, AttributeError):
                 test_total = 0.0
 
         # Calcular total: Peças + Mão de Obra + Eletricidade + Transporte + Testes
-        net, vat, total = totals(parts_total, line(qty, rate), line(elec_hours, elec_rate), transport_total, line(1, test_total))
+        net, vat, total = totals(parts_total, line(qty, rate), line(elec_hours, elec_rate), transport_total, test_total)
 
         # SAFETY CHECK: Only update UI if the label exists
         if hasattr(self, 'total_value_label') and self.total_value_label is not None:
@@ -2101,7 +2108,8 @@ class ServicePage(ctk.CTkFrame):
             if labor_qty < 0:
                 labor_qty = 0.0
         except (ValueError, AttributeError):
-            labor_qty = 1.0
+            messagebox.showwarning("Quantidade inválida", "Indique as horas ou unidades, mesmo quando forem zero.")
+            return
 
         # Obter tipo de mão de obra selecionado
         labor_type_selected = self.labor_type_segmented.get()
@@ -2200,10 +2208,8 @@ class ServicePage(ctk.CTkFrame):
         preco_hora_teste = self.load_hourly_rate() if horas_teste > 0 else 0.0
 
         # Calcular custos
-        labor_total = labor_qty * rate
-        elec_total = electricity_hours * elec_rate
+
         transport_cost = self.calculate_transport_cost(package_weight)
-        test_total = horas_teste * preco_hora_teste
 
         # Calcular total: Peças + Mão de Obra + Eletricidade + Transporte + Testes
         total = totals(parts_total, line(labor_qty, rate), line(electricity_hours, elec_rate), transport_cost,
@@ -2214,7 +2220,7 @@ class ServicePage(ctk.CTkFrame):
         def db_operation():
             return self.app.db_manager.add_repair_with_stock_update(
                 client=client_name,
-                selected_client_id=selected_client_id,
+                selected_client_id=selected_client_id, clear_draft=True,
                 phone=client_phone,
                 nif=client_nif,
                 address=client_address,
@@ -2237,13 +2243,13 @@ class ServicePage(ctk.CTkFrame):
             )
 
         def callback(repair_id, error):
+            self.submit_button.configure(state="normal")
             if error:
                 messagebox.showerror("Erro", f"Erro ao registar reparação: {str(error)}")
                 return
 
-            messagebox.showinfo("Operação Concluída", f"Reparação registada com sucesso. ID: {repair_id}")
 
-            self.app.db_manager.set_setting("draft", "")
+            self.selected_components = []
             for field in (self.electricity_hours_entry, self.package_weight_entry):
                 field.delete(0, "end")
                 field.insert(0, "0")
@@ -2286,5 +2292,7 @@ class ServicePage(ctk.CTkFrame):
             self.after(100, lambda: self.refresh_components_list(force=True))
 
             self.update_total()
+            messagebox.showinfo("Operação concluída", f"Obra #{repair_id} registada.")
 
+        self.submit_button.configure(state="disabled")
         run_db_operation(self.app.root, db_operation, callback)

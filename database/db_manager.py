@@ -124,7 +124,6 @@ class DatabaseManager(ClientOperationsMixin):
         self.db_path = db_path
         self._connection = None
         self._connection_lock = threading.RLock()
-        self._initialized = True
         if os.path.isfile(db_path) and os.path.getsize(db_path):
             with self.get_connection() as conn:
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
@@ -133,6 +132,7 @@ class DatabaseManager(ClientOperationsMixin):
                 if version == 0 and conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone():
                     recovery.backup(self)
         self.init_database()
+        self._initialized = True
     
     @contextmanager
     def get_connection(self):
@@ -140,29 +140,26 @@ class DatabaseManager(ClientOperationsMixin):
         Context manager para obter conexão com a base de dados
         Garante que a conexão é fechada corretamente
         """
-        conn = None
-        try:
-            # Usar conexão persistente para melhor performance
-            with self._connection_lock:
-                if self._connection is None:
-                    self._connection = sqlite3.connect(
-                        self.db_path,
-                        check_same_thread=False,  # Permitir uso em múltiplas threads
-                        timeout=10.0
-                    )
-                    self._connection.row_factory = sqlite3.Row
-                    # Otimizações SQLite
-                    self._connection.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging
-                    self._connection.execute("PRAGMA synchronous=NORMAL")  # Balance performance/safety
-                    self._connection.execute("PRAGMA cache_size=10000")  # 10MB cache
-                    self._connection.execute("PRAGMA temp_store=MEMORY")
-                conn = self._connection
+        with self._connection_lock:
+            if self._connection is None:
+                self._connection = sqlite3.connect(
+                    self.db_path,
+                    check_same_thread=False,  # Permitir uso em múltiplas threads
+                    timeout=10.0
+                )
+                self._connection.row_factory = sqlite3.Row
+                # Otimizações SQLite
+                self._connection.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging
+                self._connection.execute("PRAGMA synchronous=NORMAL")  # Balance performance/safety
+                self._connection.execute("PRAGMA cache_size=10000")  # 10MB cache
+                self._connection.execute("PRAGMA temp_store=MEMORY")
+            conn = self._connection
+            try:
                 yield conn
-        except Exception as e:
-            if conn:
+            except Exception:
                 conn.rollback()
-            raise e
-    
+                raise
+
     def close_connection(self):
         """Fecha a conexão persistente"""
         with self._connection_lock:
@@ -1057,7 +1054,7 @@ class DatabaseManager(ClientOperationsMixin):
         warranty_number: str = "",
         horas_teste: float = 0.0,
         preco_hora_teste: float = 0.0,
-        selected_client_id=None, due_date=None, warranty_until=None,
+        selected_client_id=None, due_date=None, warranty_until=None, clear_draft=False,
     ) -> int:
         """
         Cria/atualiza o cliente, regista a reparacao e abate stock numa unica transacao.
@@ -1089,6 +1086,16 @@ class DatabaseManager(ClientOperationsMixin):
                     raise ValueError("Quantidade de componente invalida.")
                 consumed_by_component[int(comp_id)] = consumed_by_component.get(int(comp_id), 0) + qty
 
+            listed = {}
+            for ref, qty in self._parse_used_parts(used_parts):
+                if not isinstance(ref, int):
+                    part = self.get_component_by_code(ref)
+                    if not part:
+                        raise ValueError(f"Peça desconhecida: {ref}")
+                    ref = part["id"]
+                listed[ref] = listed.get(ref, 0) + qty
+            if listed != consumed_by_component:
+                raise ValueError("As peças da obra não coincidem com o movimento de stock.")
             for comp_id, qty in consumed_by_component.items():
                 cursor.execute(
                     """
@@ -1115,7 +1122,11 @@ class DatabaseManager(ClientOperationsMixin):
             )
             repair_id = cursor.lastrowid
             conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
-            pricing.freeze(self, conn, repair_id)
+            net = pricing.freeze(self, conn, repair_id)
+            if clear_draft and net != pricing.money(total):
+                raise ValueError("Os preços mudaram. Atualize as peças antes de guardar.")
+            if clear_draft:
+                conn.execute("DELETE FROM settings WHERE key='draft'")
             conn.commit()
             return repair_id
     
@@ -1249,6 +1260,8 @@ class DatabaseManager(ClientOperationsMixin):
                     old_dict[comp_id] = old_dict.get(comp_id, 0) + qty
                 new_dict = {}
                 for comp_id, qty in new_components_normalized:
+                    if qty <= 0:
+                        raise ValueError("Quantidade inválida.")
                     new_dict[comp_id] = new_dict.get(comp_id, 0) + qty
                 
                 # 5. Calcular delta e validar stock
@@ -1681,9 +1694,9 @@ class DatabaseManager(ClientOperationsMixin):
             dtype: Dicionário opcional de tipos de dados para colunas (ex: {'Código': str})
             converters: Dicionário opcional de funções conversoras para colunas (ex: {'Código': force_text})
         """
-        xls = pd.ExcelFile(filename, engine="openpyxl")
-        sheet_name = preferred_sheet if preferred_sheet in xls.sheet_names else xls.sheet_names[0]
-        return pd.read_excel(xls, sheet_name=sheet_name, dtype=dtype, converters=converters)
+        with pd.ExcelFile(filename, engine="openpyxl") as xls:
+            sheet_name = preferred_sheet if preferred_sheet in xls.sheet_names else xls.sheet_names[0]
+            return pd.read_excel(xls, sheet_name=sheet_name, dtype=dtype, converters=converters)
     
     def _map_row_to_db(self, row, mapping_dict: Dict[str, str]) -> Dict[str, Any]:
         """
@@ -2553,8 +2566,6 @@ class DatabaseManager(ClientOperationsMixin):
                         cleaned_data['date'] = datetime.now().strftime("%Y-%m-%d")
                     if 'total' not in cleaned_data or cleaned_data['total'] is None:
                         cleaned_data['total'] = 0.0
-                    if 'repair_status' not in cleaned_data or not cleaned_data['repair_status']:
-                        cleaned_data['repair_status'] = "Em Análise"
                     if 'payment_status' not in cleaned_data or not cleaned_data['payment_status']:
                         cleaned_data['payment_status'] = "Pendente"
                     
@@ -2587,6 +2598,12 @@ class DatabaseManager(ClientOperationsMixin):
                         col_list = ", ".join(cols)
                         
                         if exists:
+                            original = conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone()
+                            if original["pricing"] and any(
+                                k in filtered_data and filtered_data[k] != original[k] for k in (
+                                    "total", "used_parts", "hours_worked", "labor_type", "transport_cost",
+                                    "electricity_hours", "horas_teste", "preco_hora_teste")):
+                                raise ValueError("Altere os valores da obra no histórico.")
                             # UPDATE: usar UPDATE em vez de INSERT OR REPLACE para manter controle
                             set_clause = ", ".join([f"{col} = ?" for col in cols if col != 'id'])
                             update_values = [filtered_data[c] for c in cols if c != 'id']

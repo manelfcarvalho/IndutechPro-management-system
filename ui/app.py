@@ -133,7 +133,7 @@ class IndutechproApp:
             self._add_nav_button(sidebar, page_name, label, row=index)
 
         from updater import VERSION, check
-        ctk.CTkButton(sidebar, text="Procurar atualizações", command=lambda: check(self)).grid(
+        ctk.CTkButton(sidebar, text="Procurar atualizações", command=lambda: check(self) if not getattr(self, "testing", False) else messagebox.showinfo("Demonstração", "Atualizações desativadas")).grid(
             row=9, column=0, padx=16, sticky="ew")
         footer = ctk.CTkLabel(
             sidebar,
@@ -266,7 +266,7 @@ class IndutechproApp:
             # Inicializar base de dados
             self.db_manager = DatabaseManager()
             
-            # Criar todas as páginas
+            # Registar páginas e carregar apenas a inicial
             self.create_pages()
             
             # Remover splash overlay
@@ -280,13 +280,14 @@ class IndutechproApp:
                 ready()
                 self.root.after(3000, lambda: check(self, quiet=True))
         except Exception as e:
-            # Se houver erro, ainda assim remover splash
-            if hasattr(self, 'splash_frame'):
-                self.splash_frame.destroy()
-            raise e
+            self.root.destroy()
+            if getattr(self, "testing", False):
+                raise
+            messagebox.showerror("Não foi possível abrir a oficina", str(e))
+            raise SystemExit(1)
     
     def create_pages(self):
-        """Cria todas as páginas da aplicação"""
+        """Regista as páginas disponíveis."""
         self.factories = {"home": HomePage, "stock": StockPage, "clients": ClientsPage,
                           "service": ServicePage, "client_list": ClientListPage}
 
@@ -368,9 +369,13 @@ class IndutechproApp:
     
     def on_closing(self):
         """Limpa recursos ao fechar a aplicação"""
+        if getattr(self, "restoring", False):
+            return
         if hasattr(self, 'db_manager'):
             if "service" in self.pages:
-                self.pages["service"].save_draft()
+                if not self.pages["service"].save_draft():
+                    if not messagebox.askyesno("Rascunho", "Não foi possível guardar o rascunho. Fechar?"):
+                        return
             if not self.db_manager.create_backup():
                 if not messagebox.askyesno("Falha na cópia", self.db_manager.backup_error + "\nFechar sem cópia?"):
                     return

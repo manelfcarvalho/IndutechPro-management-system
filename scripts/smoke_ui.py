@@ -1,28 +1,56 @@
 """Executar a interface com armazenamento temporário."""
+
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 
 def main():
-    from ui.app import IndutechproApp
     from database.db_manager import DatabaseManager
-    with TemporaryDirectory() as folder, patch("database.db_manager.get_base_path", return_value=str(Path(folder)/"test")):
+    from ui.app import IndutechproApp
+
+    with (
+        TemporaryDirectory() as folder,
+        patch("database.db_manager.get_base_path", return_value=str(Path(folder) / "test")),
+    ):
         DatabaseManager._instance = None
         db = DatabaseManager()
-        db.add_component("A1", "Peça", 10, 4)
-        db.add_repair_with_stock_update("Teste", "000", "", "", "Teste", "1:1", 10, [(1, 1)], hours_worked=0)
+        from scripts.demo import seed
+
+        seed(db)
+        assert len(db.get_all_repairs()) == 32
         app = IndutechproApp()
         app.testing = True
         failures = []
-        app.root.report_callback_exception = lambda typ, value, tb: failures.append(value)
-        cases = iter((size, name) for size in ("860x560", "1150x760")
-                     for name in ("home", "clients", "client_list", "stock", "service"))
+
+        def fail(typ, value, tb):
+            failures.append(value)
+            app.root.after_idle(app.root.destroy)
+
+        app.root.report_callback_exception = fail
+        cases = iter(
+            (size, name)
+            for size in ("860x560", "1150x760")
+            for name in ("home", "clients", "client_list", "stock", "service")
+        )
         completed = []
 
         def advance():
             case = next(cases, None)
             if case is None:
+                assert app.pages["home"].dashboard_data
+                service = app.pages["service"]
+                service.client_name_entry.insert(0, "Rascunho")
+                assert service.save_draft()
+                service.client_name_entry.delete(0, "end")
+                service.restore_draft()
+                assert service.client_name_entry.get() == "Rascunho"
+                from ui.workshop import client_history, inventory, job
+
+                inventory(app.pages["stock"])
+                client_history(app.pages["client_list"], db.get_client_by_id(1))
+                job(app.pages["clients"], db.get_repair_by_id(1))
+                app.root.update_idletasks()
                 app.root.destroy()
                 return
             size, name = case
@@ -32,7 +60,7 @@ def main():
             app.root.after(450, advance)
 
         app.root.after(900, advance)
-        app.root.after(20000, app.root.destroy)
+        app.root.after(45000, app.root.destroy)
         try:
             app.run()
         finally:

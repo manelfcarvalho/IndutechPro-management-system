@@ -1,4 +1,5 @@
 """Atualizações Windows assinadas pelo titular da chave local."""
+
 import hashlib
 import json
 import os
@@ -30,15 +31,28 @@ def verify(version, file, signature):
 
 
 def newer(value, current=VERSION):
-    return bool(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value)) and tuple(map(int, value.split("."))) > tuple(map(int, current.split(".")))
+    return bool(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value)) and tuple(map(int, value.split("."))) > tuple(
+        map(int, current.split("."))
+    )
 
 
 def latest():
-    with urlopen(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=8) as response:
-        release = json.load(response)
+    from urllib.error import HTTPError
+
+    try:
+        with urlopen(f"https://api.github.com/repos/{REPO}/releases/latest", timeout=8) as response:
+            release = json.load(response)
+    except HTTPError as exc:
+        if exc.code == 404:
+            return None
+        raise
     tag = release["tag_name"]
-    if (tag.startswith("v") and newer(tag[1:]) and not release["prerelease"]
-            and {EXE, EXE + ".sig"} <= {item["name"] for item in release["assets"]}):
+    if (
+        tag.startswith("v")
+        and newer(tag[1:])
+        and not release["prerelease"]
+        and {EXE, EXE + ".sig"} <= {item["name"] for item in release["assets"]}
+    ):
         return tag[1:], release.get("body", "")[:600]
 
 
@@ -58,8 +72,9 @@ def download(version):
 
 
 def launch(file, *args):
-    return subprocess.Popen([str(file), *args], cwd=file.parent,
-                            env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
+    return subprocess.Popen(
+        [str(file), *args], cwd=file.parent, env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+    )
 
 
 def ready():
@@ -85,7 +100,7 @@ def install():
             os.replace(staged, original)
             break
         except PermissionError:
-            time.sleep(.5)
+            time.sleep(0.5)
     else:
         raise RuntimeError("Feche todas as instâncias antes de atualizar.")
     try:
@@ -95,7 +110,7 @@ def install():
                 return
             if process.poll() is not None:
                 break
-            time.sleep(.5)
+            time.sleep(0.5)
         if process.poll() is None:
             messagebox.showwarning("Atualização", "Arranque demorado. A cópia anterior está em .update/previous.exe.")
             return
@@ -108,6 +123,7 @@ def install():
 
 def check(app, quiet=False):
     from ui.utils import run_db_operation
+
     if getattr(app, "checking", False):
         return
     if not getattr(sys, "frozen", False) or sys.platform != "win32" or Path(sys.executable).name != EXE:
@@ -121,10 +137,14 @@ def check(app, quiet=False):
         if error:
             messagebox.showerror("Atualização cancelada", f"Falha na transferência ou na assinatura. {error}")
             return
-        if not messagebox.askyesno("Instalar atualização", "Conclua as edições abertas. Criar cópia e reiniciar agora?"):
+        if not messagebox.askyesno(
+            "Instalar atualização", "Conclua as edições abertas. Criar cópia e reiniciar agora?"
+        ):
             return
         if "service" in app.pages:
-            app.pages["service"].save_draft()
+            if not app.pages["service"].save_draft():
+                messagebox.showerror("Atualização cancelada", "Não foi possível guardar o rascunho.")
+                return
         if not app.db_manager.create_backup(full=True):
             messagebox.showerror("Falha na cópia", app.db_manager.backup_error)
             return
@@ -140,8 +160,10 @@ def check(app, quiet=False):
         app.checking = False
         if not result:
             if not quiet:
-                messagebox.showinfo("Atualizações", "Não foi possível consultar o GitHub." if error
-                                    else "Sem atualizações assinadas disponíveis.")
+                messagebox.showinfo(
+                    "Atualizações",
+                    "Não foi possível consultar o GitHub." if error else "Sem atualizações assinadas disponíveis.",
+                )
             return
         version, notes = result
         if messagebox.askyesno("Atualização disponível", f"Versão {VERSION} → {version}\n{notes}\nTransferir agora?"):

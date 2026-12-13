@@ -331,6 +331,7 @@ class ClientsPage(ctk.CTkFrame):
             ("Em An\u00e1lise", "Em An\u00e1lise"),
             ("Aguardar Pe\u00e7as", "Aguardar Pe\u00e7as"),
             ("Pronto a Entregar", "Pronto a Entregar"),
+            ("Entregue", "Entregue"),
         ]
 
         def choose_filter(label, value):
@@ -704,7 +705,7 @@ class ClientsPage(ctk.CTkFrame):
 
             # Calcular hash dos dados para evitar refresh desnecessário
             import hashlib
-            data_str = str(sorted([(r["id"], r["client"], r["date"]) for r in repairs]))
+            data_str = str(repairs)
             data_hash = hashlib.md5(data_str.encode()).hexdigest()
 
             # Se dados não mudaram e não é refresh forçado, não atualizar UI
@@ -2124,7 +2125,7 @@ class ClientsPage(ctk.CTkFrame):
                 self._history_progress_menu_owner = None
                 set_repair_status(value)
 
-            progress_options = ["Em Análise", "Aguardar Peças", "Pronto a Entregar"]
+            progress_options = ["Em Análise", "Aguardar Peças", "Pronto a Entregar", "Entregue"]
             for index, option in enumerate(progress_options):
                 style = repair_status_badge_style(option) if option == repair_status else button_style("secondary", compact=True)
                 option_button = ctk.CTkButton(
@@ -2168,8 +2169,8 @@ class ClientsPage(ctk.CTkFrame):
             status_text = "Aguardar Peças"  # Versão curta para o botão
 
         status_badge = {
-            "Em AnÃ¡lise": ("#10243d", PRIMARY, "#163555"),
-            "Aguardar PeÃ§as": ("#34230b", WARNING, "#443012"),
+            "Em Análise": ("#10243d", PRIMARY, "#163555"),
+            "Aguardar Peças": ("#34230b", WARNING, "#443012"),
             "Pronto a Entregar": ("#0f2d1d", SUCCESS, "#163d29"),
         }.get(repair_status, ("#10243d", PRIMARY, "#163555"))
 

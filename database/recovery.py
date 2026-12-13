@@ -1,4 +1,5 @@
 """Cópias SQLite verificadas. Nunca substituir o ficheiro de uma ligação ativa."""
+
 import shutil
 import sqlite3
 from contextlib import closing
@@ -59,7 +60,10 @@ def restore(db, path, expected=None):
         raise ValueError("Selecione uma cópia diferente da base em uso")
     with db._connection_lock, TemporaryDirectory() as temp:
         stage = Path(temp) / "stage.db"
-        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as src, closing(sqlite3.connect(stage)) as dest:
+        with (
+            closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as src,
+            closing(sqlite3.connect(stage)) as dest,
+        ):
             src.backup(dest)
             counts = validate(dest)
             if not any(counts[:3]) or (expected is not None and counts != expected):

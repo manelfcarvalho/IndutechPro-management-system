@@ -1,4 +1,5 @@
 """Paginação com uma linha extra para saber se existe página seguinte."""
+
 import customtkinter as ctk
 
 
@@ -35,8 +36,8 @@ class Pager:
         if not items and self.offset:
             self.move(-1)
             return []
-        rows = (items or [])[:self.size]
+        rows = (items or [])[: self.size]
         self.previous.configure(state="normal" if self.offset else "disabled")
         self.next.configure(state="normal" if items and len(items) > self.size else "disabled")
-        self.label.configure(text=f"{self.offset+1} – {self.offset+len(rows)}" if rows else "Sem registos")
+        self.label.configure(text=f"{self.offset + 1} – {self.offset + len(rows)}" if rows else "Sem registos")
         return rows

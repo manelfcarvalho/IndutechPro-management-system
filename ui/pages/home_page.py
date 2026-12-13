@@ -108,7 +108,7 @@ class HomePage(ctk.CTkFrame):
 
         subtitle_label = ctk.CTkLabel(
             title_stack,
-            text="Visao simples das reparações, receita e componentes usados.",
+            text="Oficina hoje · indicadores por período abaixo",
             font=font(12),
             text_color=TEXT_MUTED,
             anchor="w",
@@ -172,11 +172,11 @@ class HomePage(ctk.CTkFrame):
         def db_operation():
             start = bounds["previous_start"]
             end = bounds["end"]
+            dates = (start.date().isoformat() if start else "", end.date().isoformat() if end else "9999")
             with self.app.db_manager.get_connection() as conn:
                 repairs = [dict(row) for row in conn.execute(
-                    "SELECT date, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
-                    "preco_hora_teste, pricing FROM repairs WHERE date>=? AND date<?",
-                    (start.date().isoformat() if start else "", end.date().isoformat() if end else "9999"))]
+                    "SELECT date, paid_at, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
+                    "preco_hora_teste, pricing FROM repairs WHERE (date>=? AND date<?) OR (paid_at>=? AND paid_at<?)", dates * 2)]
                 counts = conn.execute("""SELECT count(*) FILTER(WHERE repair_status LIKE 'Pronto%'),
                     count(*) FILTER(WHERE due_date < date('now','localtime') AND due_date != ''
                     AND repair_status NOT IN ('Entregue','Concluído')),
@@ -204,10 +204,16 @@ class HomePage(ctk.CTkFrame):
         current_repairs = self._filter_repairs(repairs, bounds["start"], bounds["end"])
         previous_repairs = self._filter_repairs(repairs, bounds["previous_start"], bounds["previous_end"])
 
+        payments = [dict(r, date=r.get("paid_at") or r["date"]) for r in repairs if self._is_paid(r)]
+        received = self._filter_repairs(payments, bounds["start"], bounds["end"])
+        previous_received = self._filter_repairs(payments, bounds["previous_start"], bounds["previous_end"])
         current_parts = self._collect_parts(current_repairs)
         previous_parts = self._collect_parts(previous_repairs)
-        component_ids = sorted({ref for ref, _qty in [*current_parts, *previous_parts] if isinstance(ref, int)})
-        components = self.app.db_manager.get_components_by_ids(component_ids)
+        component_ids = sorted({ref for ref, _qty in [*current_parts, *previous_parts, *self._collect_parts(received)]
+                                if isinstance(ref, int)})
+        components = {}
+        for i in range(0, len(component_ids), 500):
+            components.update(self.app.db_manager.get_components_by_ids(component_ids[i:i+500]))
         labor_rates = self._load_labor_rates()
 
         parts_by_label = defaultdict(int)
@@ -223,15 +229,15 @@ class HomePage(ctk.CTkFrame):
 
         repairs_count = len(current_repairs)
         previous_count = len(previous_repairs)
-        revenue = self._paid_revenue(current_repairs)
-        previous_revenue = self._paid_revenue(previous_repairs)
+        revenue = self._paid_revenue(received)
+        previous_revenue = self._paid_revenue(previous_received)
         used_parts_qty = sum(parts_by_label.values())
         previous_parts_qty = sum(qty for _ref, qty in previous_parts)
         unpaid_repairs = self._unpaid_repairs_count(current_repairs)
         previous_unpaid_repairs = self._unpaid_repairs_count(previous_repairs)
 
-        money_series = self._money_series(current_repairs, bounds, period)
-        profit_series = self._profit_series(current_repairs, bounds, period, components, labor_rates)
+        money_series = self._money_series(received, bounds, period)
+        profit_series = self._profit_series(received, bounds, period, components, labor_rates)
 
         return {
             "period": period,
@@ -315,7 +321,7 @@ class HomePage(ctk.CTkFrame):
         profit_panel = self._create_chart_panel(
             self.charts_frame,
             title="Margem estimada",
-            subtitle="Margem de componentes + mao de obra paga",
+            subtitle="Recebimentos líquidos menos custo das peças",
         )
         self.profit_canvas = self._create_canvas(profit_panel)
         self.profit_canvas.bind("<Configure>", lambda _event: self._schedule_profit_chart())
@@ -325,7 +331,7 @@ class HomePage(ctk.CTkFrame):
         money_panel = self._create_chart_panel(
             self.charts_frame,
             title="Pago sem IVA",
-            subtitle="Receita paga acumulada no intervalo",
+            subtitle="Recebimentos · obras antigas pela data de criação",
         )
         self.money_canvas = self._create_canvas(money_panel)
         self.money_canvas.bind("<Configure>", lambda _event: self._schedule_money_chart())
@@ -991,25 +997,13 @@ class HomePage(ctk.CTkFrame):
             import json
             items = json.loads(repair["pricing"])["parts"]
             return self._safe_float(repair["total"]) - sum(i["cost"] * i["qty"] for i in items)
-        component_profit = 0.0
+        cost = 0.0
         for ref, qty in self._collect_parts([repair]):
             if not isinstance(ref, int):
                 continue
             component = components.get(ref, {})
-            sale_price = self._safe_float(component.get("price"))
-            purchase_price = self._safe_float(component.get("preco_compra"))
-            component_profit += (sale_price - purchase_price) * qty
-
-        labor_type = str(repair.get("labor_type") or "labor1")
-        labor_rate = labor_rates.get(labor_type, labor_rates["labor1"])
-        labor_qty = self._safe_float(repair.get("hours_worked"))
-        labor_profit = labor_qty * labor_rate
-
-        test_hours = self._safe_float(repair.get("horas_teste"))
-        test_rate = self._safe_float(repair.get("preco_hora_teste"))
-        test_profit = test_hours * test_rate
-
-        return component_profit + labor_profit + test_profit
+            cost += self._safe_float(component.get("preco_compra")) * qty
+        return self._safe_float(repair["total"]) - cost
 
     def _is_paid(self, repair):
         return str(repair.get("payment_status") or "").strip().lower() == "pago"
@@ -1087,6 +1081,9 @@ class HomePage(ctk.CTkFrame):
 
     def restore_backup(self):
         """Restaura a base de dados a partir de um ficheiro de backup."""
+        if getattr(self.app, "testing", False):
+            messagebox.showinfo("Demonstração", "Restauro desativado na demonstração.")
+            return
         try:
             current_dir = os.path.dirname(os.path.dirname(self.app.db_manager.db_path))
             backups_dir = os.path.join(current_dir, "backups")
@@ -1123,6 +1120,7 @@ class HomePage(ctk.CTkFrame):
                 return self.app.db_manager.restore_backup(backup_file, counts)
 
             def callback(success, error):
+                self.app.restoring = False
                 if error:
                     messagebox.showerror("Erro", f"Erro ao restaurar backup:\n\n{str(error)}")
                     return
@@ -1148,9 +1146,11 @@ class HomePage(ctk.CTkFrame):
                                      env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
                     sys.exit(0)
                 else:
-                    messagebox.showerror("Erro", "Falha ao restaurar backup. Verifique o ficheiro selecionado.")
+                    messagebox.showerror("Erro", self.app.db_manager.backup_error)
 
-            run_db_operation(self.app.root, db_operation, callback)
+            from ui.utils import run_db_operation_with_loading
+            self.app.restoring = True
+            run_db_operation_with_loading(self.app.root, self.app.root, db_operation, callback, "A restaurar a base…", 0)
 
         except Exception as e:
             messagebox.showerror("Erro", f"Erro inesperado ao restaurar backup:\n\n{str(e)}")

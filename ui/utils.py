@@ -108,7 +108,7 @@ def run_db_operation(root, db_func: Callable, ui_callback: Callable, *args, **kw
                 except Exception as e:
                     # Log error but don't crash
                     error_msg = str(e)  # Capture as string immediately
-                    print(f"Error in UI callback: {error_msg}")
+                    root.report_callback_exception(type(e), e, e.__traceback__)
             
             root.after(0, safe_callback)
         except Exception as e:
@@ -308,7 +308,7 @@ def run_db_operation_with_loading(
                 except Exception as e:
                     overlay.hide()
                     error_msg = str(e)  # Capture as string immediately
-                    print(f"Error in UI callback: {error_msg}")
+                    root.report_callback_exception(type(e), e, e.__traceback__)
                     ui_callback(None, e)
             
             root.after(0, finish)
