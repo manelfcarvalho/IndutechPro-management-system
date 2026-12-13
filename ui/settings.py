@@ -1,4 +1,4 @@
-"""One preferences window for all workshop settings."""
+"""One preferences window for all company settings."""
 
 from datetime import datetime
 from tkinter import messagebox
@@ -25,7 +25,7 @@ class Settings(c.CTkToplevel):
     def __init__(self, app, tab, source):
         super().__init__(app.root, fg_color=k.BG)
         self.app, self.db, self.source = app, app.db_manager, source
-        self.title("Definições da oficina")
+        self.title("Definições da empresa")
         self.geometry(f"665x{min(590, self.winfo_screenheight() - 70)}")
         self.minsize(575, 455)
         self.transient(app.root)

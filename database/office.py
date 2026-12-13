@@ -1,4 +1,4 @@
-"""Read models for the workshop. No Tk or mutations here."""
+"""Read models for the company. No Tk or mutations here."""
 
 from array import array
 from functools import lru_cache

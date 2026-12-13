@@ -39,7 +39,7 @@ class IndutechproApp:
         c.ThemeManager.theme["CTkFont"]["family"] = k.FAMILY
         self.root = c.CTk()
         self.root.configure(fg_color=k.BG)
-        self.root.title("IndutechPro · Oficina")
+        self.root.title("IndutechPro · Empresa")
         self.root.geometry(
             f"{min(1300, self.root.winfo_screenwidth() - 60)}x{min(844, self.root.winfo_screenheight() - 90)}"
         )
@@ -79,7 +79,7 @@ class IndutechproApp:
             self.root.destroy()
             if self.testing:
                 raise
-            messagebox.showerror("Erro ao abrir a oficina", str(exc))
+            messagebox.showerror("Erro ao carregar os dados da empresa", str(exc))
             raise SystemExit(1) from exc
 
     def sidebar(self):
@@ -93,7 +93,7 @@ class IndutechproApp:
         k.label(
             brand, "  IndutechPro", 16, k.INK, True, image=c.CTkImage(mark, mark, size=(31, 31)), compound="left"
         ).pack(anchor="w")
-        k.label(side, "OFICINA", 10, k.FAINT, True).pack(anchor="w", padx=21, pady=(0, 7))
+        k.label(side, "EMPRESA", 10, k.FAINT, True).pack(anchor="w", padx=21, pady=(0, 7))
         for key, (title, _) in NAV.items():
             name = "plus" if key == "service" else key
             item = k.button(side, " " + title, lambda key=key: self.show_page(key), "quiet", name, anchor="w")
@@ -115,7 +115,7 @@ class IndutechproApp:
         k.frame(bar, k.EDGE, height=1).pack(side="bottom", fill="x")
         cmd = "⌘ K" if sys.platform == "darwin" else "Ctrl K"
         search = k.button(
-            bar, "  Pesquisar na oficina                 " + cmd, self.search, "normal", "search", 279, anchor="w"
+            bar, "  Pesquisar na empresa                 " + cmd, self.search, "normal", "search", 279, anchor="w"
         )
         search.configure(text_color=k.MUTED, fg_color=k.PANEL)
         search.pack(side="left", padx=22)

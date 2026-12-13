@@ -88,7 +88,7 @@ Em desenvolvimento usar `python main.py --demo`. A demonstração cria 32 client
 - Em **Cópias**, consultar a última cópia automática e o espaço ocupado. A aplicação cria uma cópia local da base em `backups/automaticas` a cada 4 horas enquanto está aberta e ao fechar. Os limites iniciais são 30 cópias e 512 MiB. Aplicam-se após verificar a nova cópia. A mais recente é sempre preservada, mesmo que exceda o limite. As cópias antigas fora dessa pasta e as cópias manuais ficam excluídas da rotação.
 - As cópias locais partilham o disco do PC. Para proteger os anexos e recuperar de uma avaria do disco, guardar também cópias completas noutro suporte.
 
-### Fluxos da oficina
+### Fluxos da empresa
 
 - Nova reparação guarda um rascunho local a cada dez segundos. O botão Registar reparação cria uma obra em análise. Os preços e o IVA da obra ficam guardados. Uma edição com recálculo pede confirmação. Obras anteriores usam o líquido histórico e indicam preços unitários apenas como referência.
 - Em **Editar obra**, corrigir a identificação ou descrição conserva o orçamento registado. Mudar peças, horas ou transporte apresenta o orçamento com preços atuais e pede confirmação. A aplicação só desconta ou devolve a diferença nas quantidades.
@@ -96,7 +96,7 @@ Em desenvolvimento usar `python main.py --demo`. A demonstração cria 32 client
 - Em Reparações, abrir a obra e escolher Prazos e garantia. Os ficheiros anteriores em `assets/repairs/` e `assets/components/` continuam preservados nas cópias completas. Usar datas AAAA-MM-DD. Marcar Entregue quando o equipamento sair. Em Clientes, abrir a ficha, filtrar por pagamento e clicar no estado para confirmar ou anular o pagamento integral. Clicar no resto da linha para consultar os prazos.
 - Em **Stock → Margem**, guardar a percentagem altera a sugestão para novas peças. Para recalcular também os preços existentes, ativar a opção e confirmar. Peças sem custo de compra positivo mantêm o preço.
 - Em Stock, pesquisar por código, nome, fornecedor, referência ou localização. Um leitor que funcione como teclado pode preencher a pesquisa e enviar Enter. Inventário permite definir mínimos e consultar movimentos desde a migração. Selecionar A encomendar antes de abrir o inventário para filtrar faltas.
-- Os recebimentos são líquidos de IVA. A data de pagamento é registada a partir da migração. Registos antigos sem essa data usam a data de criação. A margem estimada deduz apenas o custo das peças. A comparação abrange o período até hoje e o intervalo correspondente anterior, limitado ao último dia disponível. O gráfico permite alternar entre valores por intervalo e acumulados. O cálculo da margem exclui outros custos da oficina.
+- Os recebimentos são líquidos de IVA. A data de pagamento é registada a partir da migração. Registos antigos sem essa data usam a data de criação. A margem estimada deduz apenas o custo das peças. A comparação abrange o período até hoje e o intervalo correspondente anterior, limitado ao último dia disponível. O gráfico permite alternar entre valores por intervalo e acumulados. O cálculo da margem exclui outros custos da empresa.
 
 ## Publicar atualizações assinadas
 

@@ -120,7 +120,7 @@ class Overview(c.CTkFrame):
             if request != self.generation:
                 return
             if error:
-                self.table.show([], f"Erro ao abrir a oficina · {error}")
+                self.table.show([], f"Erro ao carregar os dados da empresa · {error}")
                 return
             self.dashboard_data = data
             self.overdue.configure(

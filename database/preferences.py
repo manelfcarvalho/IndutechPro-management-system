@@ -1,4 +1,4 @@
-"""Workshop preferences. No schema migration required."""
+"""Company preferences. No schema migration required."""
 
 import json
 from database.pricing import money, quantity

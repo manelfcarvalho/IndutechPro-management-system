@@ -25,7 +25,7 @@ class Features(unittest.TestCase):
             **prefs.COMPANY,
             **prefs.RATES,
             **prefs.BACKUPS,
-            "company_name": "Oficina & Filhos",
+            "company_name": "Empresa & Filhos",
             "vat_rate": "10,5",
         }
 
@@ -61,7 +61,7 @@ class Features(unittest.TestCase):
         pdf = self.root / "job.pdf"
         generate_repair_pdf(row, pdf, self.db)
         text = PdfReader(pdf).pages[0].extract_text()
-        for value in ("44.20", "10.5%", "Oficina & Filhos", "João & Irmãos", "Teste <A>"):
+        for value in ("44.20", "10.5%", "Empresa & Filhos", "João & Irmãos", "Teste <A>"):
             self.assertIn(value, text)
 
     def test_multipage(self):

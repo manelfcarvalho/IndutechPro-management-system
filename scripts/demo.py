@@ -1,4 +1,4 @@
-"""Modo de demonstração descartável, isolado dos ficheiros da oficina."""
+"""Modo de demonstração descartável, isolado dos ficheiros da empresa."""
 
 from datetime import date, timedelta
 from pathlib import Path

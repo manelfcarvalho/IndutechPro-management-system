@@ -1,4 +1,4 @@
-"""Operações da oficina."""
+"""Operações da empresa."""
 
 from tkinter import messagebox
 

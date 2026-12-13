@@ -21,6 +21,7 @@ def main():
         seed(db)
         assert len(db.get_all_repairs()) == 32
         app = IndutechproApp()
+        assert app.root.title() == "IndutechPro · Empresa"
         app.testing = True
         failures = []
 
@@ -124,6 +125,7 @@ def main():
                     client.destroy()
                     show_settings(app, "Tarifas")
                     win = app.settings_window
+                    assert win.title() == "Definições da empresa"
                     win.add_rule("10", "14,5")
 
                     def save_settings():
