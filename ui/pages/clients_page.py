@@ -159,10 +159,10 @@ class ClientsPage(ctk.CTkFrame):
         date_bar.pack(anchor="w", padx=20, pady=(0, 10))
 
         date_preset_row = ctk.CTkFrame(date_bar, fg_color="transparent")
-        date_preset_row.pack(side="left", padx=(14, 8), pady=12)
+        date_preset_row.pack(anchor="w", padx=14, pady=4)
 
         date_custom_row = ctk.CTkFrame(date_bar, fg_color="transparent")
-        date_custom_row.pack(side="left", padx=(0, 14), pady=12)
+        date_custom_row.pack(anchor="w", padx=14, pady=4)
 
         period_label = ctk.CTkLabel(
             date_preset_row,
@@ -259,6 +259,9 @@ class ClientsPage(ctk.CTkFrame):
             border_color=BORDER,
         )
         list_frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+        from ui.pager import Pager
+        self.pager = Pager(list_frame, self.refresh_data, 50)
+
 
         # Scrollable frame
         scrollable_frame = ctk.CTkScrollableFrame(
@@ -657,12 +660,6 @@ class ClientsPage(ctk.CTkFrame):
         Args:
             force: Se True, força refresh mesmo se dados não mudaram
         """
-        if self.is_loading:
-            return
-
-        self.is_loading = True
-
-        # Obter termo de pesquisa
         search_term = self.search_entry.get().strip()
 
         # Obter datas do filtro atual (já normalizadas em YYYY-MM-DD)
@@ -673,6 +670,8 @@ class ClientsPage(ctk.CTkFrame):
         payment_filter = None if self.current_payment_filter == "All" else self.current_payment_filter
         status_filter = None if self.current_status_filter == "All" else self.current_status_filter
 
+        request, offset, limit = self.pager.begin((search_term, date_start, date_end, payment_filter, status_filter))
+
         def db_operation():
             if search_term:
                 return self.app.db_manager.search_repairs(
@@ -681,7 +680,7 @@ class ClientsPage(ctk.CTkFrame):
                     status_filter=status_filter,
                     date_start=date_start,
                     date_end=date_end,
-                    limit=50
+                    limit=limit, offset=offset
                 )
             else:
                 return self.app.db_manager.get_all_repairs(
@@ -689,10 +688,14 @@ class ClientsPage(ctk.CTkFrame):
                     status_filter=status_filter,
                     date_start=date_start,
                     date_end=date_end,
-                    limit=50
+                    limit=limit, offset=offset
                 )
 
         def callback(repairs, error):
+            if request != self.pager.request:
+                return
+            repairs = self.pager.finish(repairs)
+
             self.is_loading = False
 
             if error:
@@ -1853,6 +1856,10 @@ class ClientsPage(ctk.CTkFrame):
                             'total': total  # Será recalculado no backend com custo de peças
                         }
 
+                        if not messagebox.askyesno("Confirmar orçamento",
+                                f"Guardar a obra com os preços atuais?\nLíquido anterior: {repair['total']:.2f} €"
+                                f"\nNovo líquido estimado: {total:.2f} €", parent=hours_entry.winfo_toplevel()):
+                            return
                         # Atualizar base de dados com validação de stock
                         def db_operation():
                             try:
@@ -2416,7 +2423,9 @@ class ClientsPage(ctk.CTkFrame):
                 self._history_action_menu_owner = None
                 action()
 
+            from ui.workshop import job
             action_items = [
+                ("Prazos e fotos", lambda: job(self, repair), "secondary"),
                 ("Detalhes", lambda: self.show_repair_details(repair), "secondary"),
                 ("PDF", generate_pdf, "secondary"),
                 ("Apagar", safe_delete, "danger"),

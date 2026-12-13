@@ -358,9 +358,12 @@ def generate_repair_pdf(repair_data: dict, filename: str, db_manager=None) -> bo
         
         # ========== SECTION 3: ITEMS TABLE ==========
         used_parts_str = repair_data.get("used_parts", "")
-        parts_list = []
+        import json
+        from database.pricing import line, totals
+        snapshot = json.loads(repair_data.get("pricing") or "{}")
+        parts_list = snapshot.get("parts", [])
         
-        if used_parts_str and used_parts_str.strip() and used_parts_str != "Nenhum":
+        if not snapshot and used_parts_str and used_parts_str.strip() and used_parts_str != "Nenhum":
             # Parse componentes usando o método do db_manager para suportar ambos os formatos
             if db_manager:
                 parsed_components = db_manager._parse_used_parts(used_parts_str)
@@ -440,7 +443,7 @@ def generate_repair_pdf(repair_data: dict, filename: str, db_manager=None) -> bo
         preco_hora_teste = float(repair_data.get("preco_hora_teste", 0.0) or 0.0)
         
         if horas_teste > 0 and preco_hora_teste > 0:
-            test_total = horas_teste * preco_hora_teste
+            test_total = line(horas_teste, preco_hora_teste)
             # Armazenar qty como string formatada para exibição no PDF
             parts_list.append({
                 "code": "TESTE",
@@ -519,7 +522,7 @@ def generate_repair_pdf(repair_data: dict, filename: str, db_manager=None) -> bo
         
         # ========== SECTION 4: TOTALS & BREAKDOWN (BOTTOM RIGHT) ==========
         # Calcular valores
-        qty = float(repair_data.get("hours_worked", 1.0) or 1.0)  # Agora genérico (horas ou unidades)
+        qty = float(1 if repair_data.get("hours_worked") is None else repair_data["hours_worked"])  # Agora genérico (horas ou unidades)
         labor_type = repair_data.get("labor_type", "labor1")  # 'labor1', 'labor2', ou 'placas'
         electricity_hours = float(repair_data.get("electricity_hours", 0.0) or 0.0)
         electricity_rate = float(repair_data.get("electricity_rate", 0.50) or 0.50)
@@ -553,36 +556,33 @@ def generate_repair_pdf(repair_data: dict, filename: str, db_manager=None) -> bo
             else:
                 labor_label = f"Mão de Obra 1 ({qty:.1f} h)"
         
-        labor_total = qty * rate
-        elec_total = electricity_hours * electricity_rate
-        parts_total = sum(part["total"] for part in parts_list)
-        
-        # Incluir custo de testes no total (já está incluído em parts_total se horas_teste > 0)
-        # Não precisamos adicionar novamente, pois já foi adicionado à lista de componentes
-        net_total = parts_total + labor_total + elec_total + transport_cost
-        vat_rate = 0.23
-        vat_amount = net_total * vat_rate
-        final_total = net_total + vat_amount
-        
-        # ========== SECTION 4: TOTALS TABLE (Fixed widths, right-aligned) ==========
-        # Fixed column widths: Label 150 pts, Value 100 pts (total 250 pts)
-        TOTALS_LABEL_WIDTH_PT = 150.0
-        TOTALS_VALUE_WIDTH_PT = 100.0
-        TOTALS_TABLE_WIDTH_PT = TOTALS_LABEL_WIDTH_PT + TOTALS_VALUE_WIDTH_PT  # 250 pts
-        
+        rate = snapshot.get("rate", rate)
+        electricity_rate = snapshot.get("electricity", electricity_rate)
+        labor_total = line(qty, rate)
+        elec_total = line(electricity_hours, electricity_rate)
+        parts_total = totals(*(part["total"] for part in parts_list))[0]
+        vat = snapshot.get("vat", 23)
+        net_total, vat_amount, final_total = totals(parts_total, labor_total, elec_total, transport_cost, vat=vat)
+        TOTALS_LABEL_WIDTH_PT = 155
+        TOTALS_VALUE_WIDTH_PT = 95
         totals_data = []
-        # Normal rows: Labels use table_text_style (left), Values use style_totals_right (right-aligned)
-        totals_data.append([Paragraph("Subtotal Peças", table_text_style), Paragraph(format_currency(parts_total), style_totals_right)])
-        totals_data.append([Paragraph(labor_label, table_text_style), Paragraph(format_currency(labor_total), style_totals_right)])
-        
-        if electricity_hours > 0:
-            totals_data.append([Paragraph(f"Eletricidade ({electricity_hours:.1f} h)", table_text_style), Paragraph(format_currency(elec_total), style_totals_right)])
-        
-        if transport_cost > 0:
-            totals_data.append([Paragraph(f"Transporte ({package_weight:.2f} kg)", table_text_style), Paragraph(format_currency(transport_cost), style_totals_right)])
-        
-        totals_data.append([Paragraph("Subtotal Líquido", table_text_style), Paragraph(format_currency(net_total), style_totals_right)])
-        totals_data.append([Paragraph("IVA (23%)", table_text_style), Paragraph(format_currency(vat_amount), style_totals_right)])
+
+        def amount(label, value):
+            totals_data.append([Paragraph(label, table_text_style), Paragraph(format_currency(value), style_totals_right)])
+
+        if not snapshot and repair_data.get("total") is not None:
+            net_total, vat_amount, final_total = totals(repair_data["total"], vat=vat)
+            story.append(Paragraph("Obra anterior ao registo de preços. Valores unitários indicativos. "
+                                   "Prevalece o valor líquido guardado.", normal_text_style))
+        else:
+            amount("Peças e testes", parts_total)
+            amount(labor_label, labor_total)
+            if electricity_hours:
+                amount(f"Eletricidade ({electricity_hours:g} h)", elec_total)
+            if transport_cost:
+                amount(f"Transporte ({package_weight:g} kg)", transport_cost)
+        amount("Subtotal líquido", net_total)
+        amount(f"IVA ({vat}%)", vat_amount)
         
         # Grand Total Row (highlighted): Use style_total_final for both label and value
         totals_data.append([
@@ -647,7 +647,9 @@ def generate_repair_pdf(repair_data: dict, filename: str, db_manager=None) -> bo
         story.append(Spacer(1, 0.8*cm))
         
         # ========== SECTION 5: FOOTER ==========
-        footer_text = "Documento processado por computador. Garantia de 3 meses sobre a reparação."
+        footer_text = "Documento processado por computador."
+        if repair_data.get("warranty_until"):
+            footer_text += f" Garantia até {repair_data['warranty_until']}."
         footer = Paragraph(footer_text, footer_style)
         story.append(footer)
         

@@ -132,6 +132,9 @@ class StockPage(ctk.CTkFrame):
             border_color="#35363a",
         )
         list_frame.pack(fill="both", expand=True)
+        from ui.pager import Pager
+        self.pager = Pager(list_frame, self.refresh_data, 20)
+
         
         # Barra de pesquisa
         search_frame = ctk.CTkFrame(list_frame, fg_color="transparent")
@@ -182,36 +185,12 @@ class StockPage(ctk.CTkFrame):
         
         self.list_container = scrollable_frame
         
-        # Controlo de paginação (desativado no novo workflow de pesquisa)
-        # Mantido apenas por compatibilidade futura, mas escondido.
-        pagination_frame = ctk.CTkFrame(list_frame, fg_color="transparent")
-        self.pagination_frame = pagination_frame
+        self.low = ctk.CTkCheckBox(self.pager.bar, text="A encomendar", command=self.refresh_data)
+        self.low.pack(side="left")
+        from ui.workshop import inventory
+        ctk.CTkButton(self.pager.bar, text="Inventário", width=90,
+                      command=lambda: inventory(self)).pack(side="left", padx=6)
 
-        self.prev_page_button = ctk.CTkButton(
-            pagination_frame,
-            text="<",
-            width=40,
-            command=self.prev_page,
-            font=ctk.CTkFont(size=14)
-        )
-
-        self.page_label = ctk.CTkLabel(
-            pagination_frame,
-            text="Página 1 de 1",
-            font=ctk.CTkFont(size=14)
-        )
-
-        self.next_page_button = ctk.CTkButton(
-            pagination_frame,
-            text=">",
-            width=40,
-            command=self.next_page,
-            font=ctk.CTkFont(size=14)
-        )
-
-        # Não mostrar paginação no novo fluxo (apenas top-N resultados)
-        # pagination_frame.pack(...) é intencionalmente omitido
-        
         # Indicador de carregamento
         self.loading_label = ctk.CTkLabel(
             list_frame,
@@ -223,51 +202,6 @@ class StockPage(ctk.CTkFrame):
         # Focar automaticamente a barra de pesquisa no arranque
         self.after(100, self.search_entry.focus_set)
 
-    def update_pagination_controls(self):
-        """
-        Atualiza o estado dos botões de paginação e o label da página.
-        """
-        # Se estamos em modo pesquisa, desativar paginação (uma única "página")
-        if self.is_search_mode:
-            self.page_label.configure(text="Resultados da pesquisa")
-            self.prev_page_button.configure(state="disabled")
-            self.next_page_button.configure(state="disabled")
-            return
-
-        total_pages = max(1, self.total_pages)
-        current = self.current_page + 1  # 1-based para o utilizador
-        if current > total_pages:
-            current = total_pages
-
-        self.page_label.configure(text=f"Página {current} de {total_pages}")
-
-        # Ativar/desativar botões
-        if self.current_page <= 0:
-            self.prev_page_button.configure(state="disabled")
-        else:
-            self.prev_page_button.configure(state="normal")
-
-        if self.current_page >= total_pages - 1:
-            self.next_page_button.configure(state="disabled")
-        else:
-            self.next_page_button.configure(state="normal")
-
-    def next_page(self):
-        """Vai para a próxima página de componentes."""
-        if self.is_search_mode:
-            return  # Paginação não usada em modo pesquisa
-        if self.current_page < self.total_pages - 1:
-            self.current_page += 1
-            self.refresh_data(force=True)
-
-    def prev_page(self):
-        """Vai para a página anterior de componentes."""
-        if self.is_search_mode:
-            return  # Paginação não usada em modo pesquisa
-        if self.current_page > 0:
-            self.current_page -= 1
-            self.refresh_data(force=True)
-    
     def open_component_dialog(self, component_id: Optional[int] = None):
         """
         Abre diálogo para adicionar/editar componente com layout de 2 colunas
@@ -1747,30 +1681,18 @@ class StockPage(ctk.CTkFrame):
             messagebox.showerror("Erro", f"Erro inesperado ao abrir Entrada de Stock:\n\n{e}")
     
     def refresh_data(self, force: bool = False):
-        """
-        Atualiza a lista de componentes a partir da pesquisa (modo search-first).
-        
-        - Não carrega toda a tabela.
-        - Se a pesquisa estiver vazia, mostra apenas uma mensagem de ajuda.
-        """
-        if self.is_loading:
-            return
-        
-        self.is_loading = True
-        # Mostrar indicador de carregamento
-        self.loading_label.pack(pady=20)
-        
-        # Obter termo de pesquisa
         search_term = self.search_entry.get().strip()
-        
+        low = self.low.get()
+        request, offset, limit = self.pager.begin((search_term, low))
+
         def db_operation():
-            # Se não houver termo de pesquisa, não carregar nada da BD
-            if not search_term:
-                return []
-            # Usar função otimizada na BD (máx 10 resultados)
-            return self.app.db_manager.search_stock_smart(search_term, limit=10)
-        
+            return self.app.db_manager.search_stock_smart(search_term, limit, offset, low)
+
         def callback(components, error):
+            if request != self.pager.request:
+                return
+            components = self.pager.finish(components)
+
             self.is_loading = False
             self.loading_label.pack_forget()
             
@@ -1796,7 +1718,7 @@ class StockPage(ctk.CTkFrame):
             # Se não há componentes, mostrar mensagem adequada
             if not components:
                 if not search_term:
-                    text = "Digite um código ou nome para pesquisar..."
+                    text = "Sem componentes para este filtro."
                 else:
                     text = "Nenhum componente encontrado"
                 no_data_label = ctk.CTkLabel(

@@ -93,7 +93,7 @@ class ClientOperationsMixin:
             rows = cursor.fetchall()
             return [dict(row) for row in rows]
 
-    def search_clients_smart(self, query: str, limit: int = 10) -> List[Dict]:
+    def search_clients_smart(self, query: str, limit: int = 10, offset: int = 0) -> List[Dict]:
         """
         Optimized lookup for the client list.
 
@@ -105,8 +105,8 @@ class ClientOperationsMixin:
 
             if not query:
                 cursor.execute(
-                    "SELECT * FROM clients ORDER BY id DESC LIMIT ?",
-                    (limit,),
+                    "SELECT * FROM clients ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (limit, offset),
                 )
             else:
                 pattern = f"%{query}%"
@@ -114,10 +114,10 @@ class ClientOperationsMixin:
                     """
                     SELECT * FROM clients
                     WHERE name LIKE ? OR nif LIKE ? OR phone LIKE ?
-                    ORDER BY name
-                    LIMIT ?
+                    ORDER BY name, id
+                    LIMIT ? OFFSET ?
                     """,
-                    (pattern, pattern, pattern, limit),
+                    (pattern, pattern, pattern, limit, offset),
                 )
 
             rows = cursor.fetchall()

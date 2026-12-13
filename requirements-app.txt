@@ -5,3 +5,5 @@ pillow==12.1.0
 reportlab==4.4.7
 tkcalendar==1.6.1
 babel>=2.0
+
+cryptography>=44,<50

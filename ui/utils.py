@@ -45,8 +45,7 @@ def resource_path(relative_path):
     Returns:
         str: Absolute path to the resource
     """
-    base_path = get_base_path()
-    return os.path.join(base_path, relative_path)
+    return os.path.join(getattr(sys, "_MEIPASS", get_base_path()), relative_path)
 
 
 class Debouncer:

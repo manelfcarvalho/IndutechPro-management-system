@@ -5,7 +5,7 @@ Gerencia conexões, tabelas e operações CRUD com pool de conexões
 
 import sqlite3
 import os
-import shutil
+from database import pricing, recovery
 import threading
 import re
 import sys
@@ -125,6 +125,13 @@ class DatabaseManager(ClientOperationsMixin):
         self._connection = None
         self._connection_lock = threading.RLock()
         self._initialized = True
+        if os.path.isfile(db_path) and os.path.getsize(db_path):
+            with self.get_connection() as conn:
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+                if version > 1:
+                    raise ValueError("Base de dados de uma versão mais recente.")
+                if version == 0 and conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone():
+                    recovery.backup(self)
         self.init_database()
     
     @contextmanager
@@ -451,6 +458,39 @@ class DatabaseManager(ClientOperationsMixin):
             
             conn.commit()
 
+            for table, name, kind in [
+                ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
+                ("repairs", "due_date", "TEXT"), ("repairs", "warranty_until", "TEXT"),
+                ("components", "location", "TEXT"), ("components", "minimum", "INTEGER DEFAULT 5"),
+            ]:
+                if name not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS movements(
+                    id INTEGER PRIMARY KEY, code TEXT, delta INTEGER, balance INTEGER,
+                    reason TEXT, created TEXT DEFAULT (datetime('now','localtime')));
+                CREATE TRIGGER IF NOT EXISTS stock_change AFTER UPDATE OF qty ON components
+                WHEN NEW.qty != OLD.qty BEGIN
+                    SELECT CASE WHEN NEW.qty < 0 THEN RAISE(ABORT,'Stock negativo') END;
+                    INSERT INTO movements(code,delta,balance,reason)
+                    VALUES(NEW.code, NEW.qty-OLD.qty,NEW.qty,'Alteração');
+                END;
+                CREATE TRIGGER IF NOT EXISTS stock_initial AFTER INSERT ON components BEGIN
+                    SELECT CASE WHEN NEW.qty < 0 THEN RAISE(ABORT,'Stock negativo') END;
+                    INSERT INTO movements(code,delta,balance,reason) VALUES(NEW.code,NEW.qty,NEW.qty,'Inicial');
+                END;
+                CREATE TRIGGER IF NOT EXISTS payment_time AFTER UPDATE OF payment_status ON repairs
+                WHEN NEW.payment_status != OLD.payment_status BEGIN
+                    UPDATE repairs SET paid_at=CASE WHEN NEW.payment_status='Pago'
+                    THEN datetime('now','localtime') END WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS payment_initial AFTER INSERT ON repairs
+                WHEN NEW.payment_status='Pago' BEGIN
+                    UPDATE repairs SET paid_at=datetime('now','localtime') WHERE id=NEW.id;
+                END;
+                PRAGMA user_version=1;
+            """)
+
     def _rename_custo_to_preco_compra(self, conn: sqlite3.Connection) -> None:
         """
         Migra a coluna 'custo' para 'preco_compra' na tabela components.
@@ -596,33 +636,15 @@ class DatabaseManager(ClientOperationsMixin):
             rows = cursor.fetchall()
             return [dict(row) for row in rows]
 
-    def search_stock_smart(self, query: str, limit: int = 10) -> List[Dict]:
-        """
-        Pesquisa otimizada para a página de Stock.
-        
-        - Se query estiver vazia, retorna lista vazia (não carrega toda a tabela).
-        - Caso contrário, faz LIKE em código e nome (\"contains\" case-insensitive)
-          e limita o número de resultados.
-        """
-        if not query:
-            return []
-        
+    def search_stock_smart(self, query, limit=10, offset=0, low=False):
+        pattern = f"%{query}%"
         with self.get_connection() as conn:
-            cursor = conn.cursor()
-            # Contém em qualquer posição + case-insensitive
-            pattern = f"%{query}%"
-            cursor.execute(
-                """
-                SELECT * FROM components
-                WHERE LOWER(code) LIKE LOWER(?) OR LOWER(name) LIKE LOWER(?)
-                ORDER BY name
-                LIMIT ?
-                """,
-                (pattern, pattern, limit)
-            )
-            rows = cursor.fetchall()
-            return [dict(row) for row in rows]
-    
+            return [dict(row) for row in conn.execute("""
+                SELECT * FROM components WHERE (code LIKE ? OR name LIKE ? OR supplier LIKE ?
+                OR supplier_ref LIKE ? OR location LIKE ?) AND (?=0 OR qty < minimum)
+                ORDER BY code = ? DESC, name, id LIMIT ? OFFSET ?
+            """, (pattern, pattern, pattern, pattern, pattern, low, query, limit, offset))]
+
     def get_component_by_id(self, component_id: int) -> Optional[Dict]:
         """Retorna um componente pelo ID"""
         with self.get_connection() as conn:
@@ -1035,6 +1057,7 @@ class DatabaseManager(ClientOperationsMixin):
         warranty_number: str = "",
         horas_teste: float = 0.0,
         preco_hora_teste: float = 0.0,
+        selected_client_id=None, due_date=None, warranty_until=None,
     ) -> int:
         """
         Cria/atualiza o cliente, regista a reparacao e abate stock numa unica transacao.
@@ -1043,14 +1066,15 @@ class DatabaseManager(ClientOperationsMixin):
         with self.get_connection() as conn:
             cursor = conn.cursor()
 
-            cursor.execute("SELECT id FROM clients WHERE phone = ?", (phone,))
+            cursor.execute("SELECT * FROM clients WHERE phone = ?", (phone,))
             existing_client = cursor.fetchone()
+            if selected_client_id is not None and (not existing_client or existing_client["id"] != selected_client_id):
+                raise ValueError("O telefone mudou. Confirme a ficha em Clientes.")
             if existing_client:
                 client_id = existing_client["id"]
-                cursor.execute(
-                    "UPDATE clients SET name = ?, nif = ?, address = ? WHERE id = ?",
-                    (client, nif, address, client_id)
-                )
+                if any(value and value.strip().casefold() != (existing_client[key] or "").strip().casefold()
+                       for key, value in (("name", client), ("nif", nif), ("address", address))):
+                    raise ValueError("Este telefone pertence a outra ficha ou os dados diferem. Confirme em Clientes.")
             else:
                 cursor.execute(
                     "INSERT INTO clients (name, phone, nif, address) VALUES (?, ?, ?, ?)",
@@ -1090,6 +1114,8 @@ class DatabaseManager(ClientOperationsMixin):
                 (client, description, used_parts, total, date_str, payment_status, hours_worked, client_id, problem_summary, device_imei, repair_status, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste)
             )
             repair_id = cursor.lastrowid
+            conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
+            pricing.freeze(self, conn, repair_id)
             conn.commit()
             return repair_id
     
@@ -1195,7 +1221,7 @@ class DatabaseManager(ClientOperationsMixin):
                 
                 # 2. Parse componentes antigos e novos
                 old_components = self._parse_used_parts(old_used_parts_str)
-                new_used_parts_str = new_data_dict.get("used_parts", "")
+                new_used_parts_str = new_data_dict.get("used_parts", old_used_parts_str)
                 new_components = self._parse_used_parts(new_used_parts_str)
                 
                 # 3. Normalizar para IDs: converter códigos para IDs se necessário
@@ -1302,6 +1328,9 @@ class DatabaseManager(ClientOperationsMixin):
                 values.append(repair_id)
                 sql = f"UPDATE repairs SET {', '.join(set_clauses)} WHERE id = ?"
                 cursor.execute(sql, values)
+                if {"used_parts","hours_worked","labor_type","electricity_hours","transport_cost",
+                    "horas_teste","preco_hora_teste"} & new_data_dict.keys():
+                    pricing.freeze(self, conn, repair_id)
                 conn.commit()
                 
                 return cursor.rowcount > 0
@@ -1437,7 +1466,7 @@ class DatabaseManager(ClientOperationsMixin):
         status_filter: Optional[str] = None,
         date_start: Optional[str] = None,
         date_end: Optional[str] = None,
-        limit: int = 50
+        limit: int = 50, offset: int = 0
     ) -> List[Dict]:
         """
         Retorna todas as reparações ordenadas por data (mais recente primeiro)
@@ -1479,8 +1508,8 @@ class DatabaseManager(ClientOperationsMixin):
             if conditions:
                 query += " WHERE " + " AND ".join(conditions)
             
-            query += " ORDER BY date DESC LIMIT ?"
-            params.append(limit)
+            query += " ORDER BY date DESC, id DESC LIMIT ? OFFSET ?"
+            params.extend((limit, offset))
             
             cursor.execute(query, params)
             rows = cursor.fetchall()
@@ -1493,7 +1522,7 @@ class DatabaseManager(ClientOperationsMixin):
         status_filter: Optional[str] = None,
         date_start: Optional[str] = None,
         date_end: Optional[str] = None,
-        limit: int = 50
+        limit: int = 50, offset: int = 0
     ) -> List[Dict]:
         """
         Pesquisa reparações (super search) por:
@@ -1557,8 +1586,8 @@ class DatabaseManager(ClientOperationsMixin):
                 query += " AND substr(r.date, 1, 10) <= ?"
                 params.append(date_end)
             
-            query += " ORDER BY r.date DESC LIMIT ?"
-            params.append(limit)
+            query += " ORDER BY r.date DESC, r.id DESC LIMIT ? OFFSET ?"
+            params.extend((limit, offset))
             
             cursor.execute(query, params)
             rows = cursor.fetchall()
@@ -2424,15 +2453,6 @@ class DatabaseManager(ClientOperationsMixin):
                     
                     # Log verbose
                     row_num = idx + 2  # +2 porque Excel começa em linha 1 e tem header
-                    client_name = db_data.get('client') or get_column(["client", "cliente", "Cliente"])
-                    if client_name:
-                        client_name = clean_value(row[client_name] if isinstance(client_name, str) else client_name) or ""
-                    else:
-                        client_name = ""
-                    
-                    # ---------------------------------------------------------
-                    # DIRECT SQL LOOKUP: Extract client name and find/create in DB
-                    # ---------------------------------------------------------
                     # Step 1: Extract client name from Excel row
                     client_col = get_column(["client", "cliente", "Cliente", "Nome Cliente"])
                     if client_col:
@@ -2599,53 +2619,14 @@ class DatabaseManager(ClientOperationsMixin):
 
     # ========== SISTEMA DE BACKUP ==========
     
-    def create_backup(self) -> bool:
-        """
-        Cria um backup automático da base de dados
-        
-        Returns:
-            True se backup foi criado com sucesso
-        """
+    def create_backup(self, full=False):
         try:
-            # Garantir que o ficheiro da base de dados existe
-            if not os.path.exists(self.db_path):
-                print("Aviso: Ficheiro de base de dados não encontrado para backup")
-                return False
-            
-            # Determinar diretório do projeto (raiz) usando get_base_path()
-            project_root = get_base_path()
-            
-            # Criar pasta backups se não existir
-            backups_dir = os.path.join(project_root, "backups")
-            os.makedirs(backups_dir, exist_ok=True)
-            
-            # Gerar nome do ficheiro com timestamp
-            timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
-            backup_filename = f"backup_loja_{timestamp}.db"
-            backup_path = os.path.join(backups_dir, backup_filename)
-            
-            # Criar backup consistente mesmo quando SQLite esta em WAL.
-            with self.get_connection() as source_conn:
-                try:
-                    source_conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-                except Exception:
-                    pass
-                backup_conn = sqlite3.connect(backup_path)
-                try:
-                    source_conn.backup(backup_conn)
-                finally:
-                    backup_conn.close()
-            
-            # Limpar backups antigos (opcional - mais de 30 dias)
-            self._clean_old_backups(backups_dir, days=30)
-            
-            print(f"Backup criado com sucesso: {backup_filename}")
+            recovery.backup(self, full)
             return True
-        
-        except Exception as e:
-            print(f"Erro ao criar backup: {str(e)}")
+        except Exception as exc:
+            self.backup_error = str(exc)
             return False
-    
+
     def _clean_old_backups(self, backups_dir: str, days: int = 30):
         """
         Remove backups mais antigos que o número de dias especificado
@@ -2684,83 +2665,14 @@ class DatabaseManager(ClientOperationsMixin):
         except Exception:
             pass  # Ignorar erros na limpeza
     
-    def restore_backup(self, backup_file_path: str) -> bool:
-        """
-        Restaura a base de dados a partir de um ficheiro de backup
-        
-        Args:
-            backup_file_path: Caminho completo para o ficheiro de backup
-        
-        Returns:
-            True se restauro foi bem-sucedido, False caso contrário
-        """
+    def restore_backup(self, backup_file_path, expected=None):
         try:
-            # Validar que o ficheiro de backup existe
-            if not os.path.exists(backup_file_path):
-                print(f"Erro: Ficheiro de backup não encontrado: {backup_file_path}")
-                return False
-            
-            # Validar que é um ficheiro .db
-            if not backup_file_path.endswith('.db'):
-                print("Erro: Ficheiro de backup deve ter extensão .db")
-                return False
-            
-            # Fechar conexão explicitamente para evitar "File is locked"
-            self.close_connection()
-            
-            # Pequeno delay para garantir que a conexão foi fechada
-            import time
-            time.sleep(0.2)
-            
-            # Verificar se ainda há conexões abertas (tentar novamente se necessário)
-            if os.path.exists(self.db_path):
-                try:
-                    # Tentar abrir o ficheiro em modo exclusivo para verificar se está bloqueado
-                    test_conn = sqlite3.connect(self.db_path, timeout=1.0)
-                    test_conn.close()
-                except sqlite3.OperationalError:
-                    # Se ainda estiver bloqueado, esperar mais um pouco
-                    time.sleep(0.5)
-            
-            # Remover ficheiros WAL/SHM antigos para evitar misturar estado antigo com a BD restaurada
-            for suffix in ("-wal", "-shm"):
-                sidecar_path = self.db_path + suffix
-                if os.path.exists(sidecar_path):
-                    try:
-                        os.remove(sidecar_path)
-                    except Exception:
-                        pass
-
-            # Copiar ficheiro de backup sobre a base de dados atual
-            shutil.copyfile(backup_file_path, self.db_path)
-            
-            # Re-estabelecer conexão
-            # Resetar flag de inicialização para forçar nova conexão
-            if hasattr(self, '_initialized'):
-                # Criar nova conexão
-                with self._connection_lock:
-                    if self._connection:
-                        try:
-                            self._connection.close()
-                        except:
-                            pass
-                    self._connection = None
-                
-                # Re-inicializar base de dados (garantir schema correto)
-                self.init_database()
-            
-            print(f"Backup restaurado com sucesso de: {os.path.basename(backup_file_path)}")
+            recovery.restore(self, backup_file_path, expected)
             return True
-        
-        except Exception as e:
-            print(f"Erro ao restaurar backup: {str(e)}")
-            # Tentar re-estabelecer conexão mesmo em caso de erro
-            try:
-                self.init_database()
-            except:
-                pass
+        except Exception as exc:
+            self.backup_error = str(exc)
             return False
-    
+
     # ========== ESTATÍSTICAS DO DASHBOARD ==========
     
     def get_dashboard_stats(self) -> Dict:

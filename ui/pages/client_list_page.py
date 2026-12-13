@@ -44,7 +44,7 @@ class ClientListPage(ctk.CTkFrame):
         _, buttons_frame = create_page_header(
             self,
             "Clientes",
-            "Gerir contactos, dados fiscais e historico por cliente.",
+            "Duplo clique num cliente para ver obras e saldo.",
         )
 
         # Botão voltar
@@ -100,6 +100,9 @@ class ClientListPage(ctk.CTkFrame):
             border_color="#35363a",
         )
         table_frame.pack(fill="both", expand=True)
+        from ui.pager import Pager
+        self.pager = Pager(table_frame, self.refresh_data, 20)
+
 
         # Cabeçalho da tabela
         header_row = create_table_header(
@@ -133,14 +136,19 @@ class ClientListPage(ctk.CTkFrame):
     def refresh_data(self):
         """Atualiza a lista de clientes"""
         query = self.search_entry.get().strip()
+        request, offset, limit = self.pager.begin(query)
 
         def db_operation():
             # Pesquisa otimizada (search-first) com limite curto
             # - query vazia: últimos clientes criados
             # - query com texto: procura em nome, NIF e telefone
-            return self.app.db_manager.search_clients_smart(query, limit=10)
+            return self.app.db_manager.search_clients_smart(query, limit, offset)
 
         def callback(clients, error):
+            if request != self.pager.request:
+                return
+            clients = self.pager.finish(clients)
+
             if error:
                 messagebox.showerror("Erro", f"Erro ao carregar clientes: {str(error)}")
                 return
@@ -217,6 +225,10 @@ class ClientListPage(ctk.CTkFrame):
         )
 
         # Ações
+        from ui.workshop import client_history
+        row_frame.bind("<Double-Button-1>", lambda e: client_history(self, client))
+        for cell in row_frame.winfo_children():
+            cell.bind("<Double-Button-1>", lambda e: client_history(self, client))
         actions_frame = create_table_actions_frame(row_frame, row=0, column=4, padx=10, pady=8)
 
         # Botão Editar

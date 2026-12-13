@@ -4,8 +4,8 @@ Gerencia a janela principal e navegação entre páginas
 """
 
 import customtkinter as ctk
-import threading
-import time
+from tkinter import messagebox
+import sys
 from PIL import Image
 import os
 from database.db_manager import DatabaseManager
@@ -78,7 +78,7 @@ class IndutechproApp:
         self.pages = {}
         
         # Inicializar em background thread
-        self._init_app_async()
+        self.root.after(30, self._finish_init)
 
     def _create_sidebar(self):
         """Cria a navegacao lateral persistente."""
@@ -124,17 +124,20 @@ class IndutechproApp:
 
         nav_items = [
             ("home", "Dashboard"),
-            ("service", "Nova reparacao"),
+            ("service", "Nova reparação"),
             ("stock", "Stock"),
             ("client_list", "Clientes"),
-            ("clients", "Historico"),
+            ("clients", "Histórico"),
         ]
         for index, (page_name, label) in enumerate(nav_items, start=1):
             self._add_nav_button(sidebar, page_name, label, row=index)
 
+        from updater import VERSION, check
+        ctk.CTkButton(sidebar, text="Procurar atualizações", command=lambda: check(self)).grid(
+            row=9, column=0, padx=16, sticky="ew")
         footer = ctk.CTkLabel(
             sidebar,
-            text="Indutechpro",
+            text=f"Indutechpro  ·  {VERSION}",
             font=ctk.CTkFont(size=11),
             text_color="#5f646c",
             anchor="w",
@@ -257,38 +260,6 @@ class IndutechproApp:
         
         return splash_frame
     
-    def _init_app_async(self):
-        """Inicializa aplicação em background thread"""
-        def init_worker():
-            loading_steps = [
-                "A inicializar sistema...",
-                "A verificar base de dados...",
-                "A carregar componentes...",
-                "Pronto!"
-            ]
-            
-            for i, step in enumerate(loading_steps):
-                # Atualizar UI no main thread
-                self.root.after(0, lambda s=step, p=(i+1)/len(loading_steps): self._update_splash(s, p))
-                time.sleep(0.6)  # Delay profissional
-            
-            # Finalizar inicialização
-            self.root.after(0, self._finish_init)
-        
-        thread = threading.Thread(target=init_worker, daemon=True)
-        thread.start()
-    
-    def _update_splash(self, message: str, progress: float):
-        """Atualiza splash screen no main thread"""
-        try:
-            if hasattr(self, 'splash_label'):
-                self.splash_label.configure(text=message)
-            if hasattr(self, 'splash_progress'):
-                self.splash_progress.set(progress)
-            self.root.update_idletasks()
-        except:
-            pass
-    
     def _finish_init(self):
         """Finaliza inicialização e remove splash"""
         try:
@@ -304,6 +275,10 @@ class IndutechproApp:
             
             # Mostrar página inicial (Home)
             self.show_page("home", force_refresh=True)
+            if getattr(sys, "frozen", False) and not getattr(self, "testing", False):
+                from updater import check, ready
+                ready()
+                self.root.after(3000, lambda: check(self, quiet=True))
         except Exception as e:
             # Se houver erro, ainda assim remover splash
             if hasattr(self, 'splash_frame'):
@@ -312,12 +287,9 @@ class IndutechproApp:
     
     def create_pages(self):
         """Cria todas as páginas da aplicação"""
-        self.pages["home"] = HomePage(self.container, self)
-        self.pages["stock"] = StockPage(self.container, self)
-        self.pages["service"] = ServicePage(self.container, self)
-        self.pages["clients"] = ClientsPage(self.container, self)
-        self.pages["client_list"] = ClientListPage(self.container, self)
-    
+        self.factories = {"home": HomePage, "stock": StockPage, "clients": ClientsPage,
+                          "service": ServicePage, "client_list": ClientListPage}
+
     def show_page(self, page_name: str, force_refresh: bool = False):
         """
         Mostra uma página específica
@@ -326,8 +298,11 @@ class IndutechproApp:
             page_name: Nome da página ("home", "stock", "service", "clients")
             force_refresh: Se True, força refresh mesmo se página já está visível
         """
-        if page_name not in self.pages:
+        if not hasattr(self, "factories") or page_name not in self.factories:
             return
+        created = page_name not in self.pages
+        if created:
+            self.pages[page_name] = self.factories[page_name](self.container, self)
         
         target_page = self.pages[page_name]
         
@@ -353,23 +328,15 @@ class IndutechproApp:
         self._update_nav_state(page_name)
         self._schedule_style_refresh(target_page)
         
-        # Apenas atualizar dados se:
-        # 1. É um refresh forçado (primeira vez ou ação do utilizador)
-        # 2. A página não estava visível antes (mudança de página)
-        # 3. ServicePage sempre precisa de refresh para mostrar componentes atualizados
-        # 4. HomePage sempre atualiza estatísticas quando mostrada
-        if force_refresh or not is_already_visible or page_name == "service" or page_name == "home":
-            if hasattr(target_page, "refresh_data"):
-                # ServicePage precisa sempre de dados frescos quando navega para ela
-                if page_name == "service":
-                    target_page.refresh_data(force=True)
-                else:
-                    target_page.refresh_data()
-            self._schedule_style_refresh(target_page)
+        if not created and hasattr(target_page, "refresh_data"):
+            if page_name == "service":
+                target_page.refresh_data(force=True)
+            else:
+                target_page.refresh_data()
 
     def _schedule_style_refresh(self, page):
         """Apply shared styling now and after async page refresh callbacks."""
-        for delay in (0, 120, 500):
+        for delay in (120,):
             try:
                 self.root.after(delay, lambda target=page: apply_modern_style(target))
             except Exception:
@@ -402,13 +369,12 @@ class IndutechproApp:
     def on_closing(self):
         """Limpa recursos ao fechar a aplicação"""
         if hasattr(self, 'db_manager'):
-            # Criar backup automático antes de fechar
-            try:
-                self.db_manager.create_backup()
-                print("Backup criado com sucesso")
-            except Exception as e:
-                print(f"Erro ao criar backup: {str(e)}")
-            
+            if "service" in self.pages:
+                self.pages["service"].save_draft()
+            if not self.db_manager.create_backup():
+                if not messagebox.askyesno("Falha na cópia", self.db_manager.backup_error + "\nFechar sem cópia?"):
+                    return
+
             # Fechar conexão
             self.db_manager.close_connection()
         self.root.destroy()

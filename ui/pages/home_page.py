@@ -33,7 +33,7 @@ class HomePage(ctk.CTkFrame):
     PERIODS = (
         ("today", "Hoje"),
         ("week", "Semana"),
-        ("month", "Mes"),
+        ("month", "Mês"),
         ("year", "Ano"),
         ("all", "Todas"),
     )
@@ -108,7 +108,7 @@ class HomePage(ctk.CTkFrame):
 
         subtitle_label = ctk.CTkLabel(
             title_stack,
-            text="Visao simples das reparacoes, receita e componentes usados.",
+            text="Visao simples das reparações, receita e componentes usados.",
             font=font(12),
             text_color=TEXT_MUTED,
             anchor="w",
@@ -116,7 +116,7 @@ class HomePage(ctk.CTkFrame):
         subtitle_label.pack(fill="x", pady=(2, 0))
 
         right_stack = ctk.CTkFrame(header, fg_color="transparent")
-        right_stack.grid(row=0, column=1, sticky="e", padx=16, pady=12)
+        right_stack.grid(row=1, column=0, columnspan=2, sticky="ew", padx=16, pady=(0,10))
 
         period_frame = ctk.CTkFrame(right_stack, fg_color="#171b20", corner_radius=10)
         period_frame.pack(side="left", padx=(0, 12))
@@ -125,7 +125,7 @@ class HomePage(ctk.CTkFrame):
             button = ctk.CTkButton(
                 period_frame,
                 text=label,
-                width=74,
+                width=61,
                 command=lambda period=key: self.set_period(period),
                 **button_style("secondary", compact=True),
             )
@@ -134,27 +134,11 @@ class HomePage(ctk.CTkFrame):
             self.period_buttons[key] = button
 
         backup_buttons = ctk.CTkFrame(right_stack, fg_color="transparent")
-        backup_buttons.pack(side="left")
+        backup_buttons.pack(side="right")
 
-        export_button = ctk.CTkButton(
-            backup_buttons,
-            text="Exportar",
-            command=self.export_master_excel,
-            width=96,
-            **button_style("primary", compact=True),
-        )
-        keep_custom_style(export_button)
-        export_button.pack(side="left", padx=(0, 8))
-
-        restore_button = ctk.CTkButton(
-            backup_buttons,
-            text="Restaurar",
-            command=self.restore_backup,
-            width=96,
-            **button_style("warning", compact=True),
-        )
-        keep_custom_style(restore_button)
-        restore_button.pack(side="left")
+        from ui.workshop import data_menu
+        ctk.CTkButton(backup_buttons, text="Dados e cópias", width=132,
+                      command=lambda: data_menu(self), **button_style("secondary", compact=True)).pack()
 
         self._sync_period_buttons()
 
@@ -184,12 +168,28 @@ class HomePage(ctk.CTkFrame):
         """Atualiza as metricas e graficos do dashboard."""
 
         period = self.selected_period
-
+        bounds = self._period_bounds(period)
         def db_operation():
-            repairs = self.app.db_manager.get_all_repairs(limit=10000)
-            return self._build_dashboard_data(repairs, period)
+            start = bounds["previous_start"]
+            end = bounds["end"]
+            with self.app.db_manager.get_connection() as conn:
+                repairs = [dict(row) for row in conn.execute(
+                    "SELECT date, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
+                    "preco_hora_teste, pricing FROM repairs WHERE date>=? AND date<?",
+                    (start.date().isoformat() if start else "", end.date().isoformat() if end else "9999"))]
+                counts = conn.execute("""SELECT count(*) FILTER(WHERE repair_status LIKE 'Pronto%'),
+                    count(*) FILTER(WHERE due_date < date('now','localtime') AND due_date != ''
+                    AND repair_status NOT IN ('Entregue','Concluído')),
+                    coalesce(sum(total) FILTER(WHERE payment_status!='Pago'),0),
+                    (SELECT count(*) FROM components WHERE qty<minimum) FROM repairs""").fetchone()
+            data = self._build_dashboard_data(repairs, period)
+            data["overview"] = (f"Prontas: {counts[0]}    •    Em atraso: {counts[1]}    •    "
+                                f"A receber (líq.): {self._format_currency(counts[2])}    •    A encomendar: {counts[3]}")
+            return data
 
         def callback(data, error):
+            if period != self.selected_period:
+                return
             if error:
                 print(f"Erro ao carregar dashboard: {str(error)}")
                 return
@@ -238,16 +238,16 @@ class HomePage(ctk.CTkFrame):
             "period_label": bounds["label"],
             "metrics": [
                 {
-                    "title": "Reparacoes",
+                    "title": "Reparações",
                     "value": str(repairs_count),
                     "detail": "folhas criadas",
                     "delta": self._delta_text(repairs_count, previous_count, bounds["has_previous"]),
                     "color": PRIMARY,
                 },
                 {
-                    "title": "Dinheiro ganho",
+                    "title": "Pago sem IVA",
                     "value": self._format_currency(revenue),
-                    "detail": "reparacoes pagas",
+                    "detail": "reparações pagas",
                     "delta": self._delta_text(revenue, previous_revenue, bounds["has_previous"]),
                     "color": SUCCESS,
                 },
@@ -261,7 +261,7 @@ class HomePage(ctk.CTkFrame):
                 {
                     "title": "Por pagar",
                     "value": str(unpaid_repairs),
-                    "detail": "reparacoes nao pagas",
+                    "detail": "reparações não pagas",
                     "delta": self._delta_text(unpaid_repairs, previous_unpaid_repairs, bounds["has_previous"]),
                     "color": BRAND,
                 },
@@ -277,6 +277,8 @@ class HomePage(ctk.CTkFrame):
         for widget in self.content_frame.winfo_children():
             widget.destroy()
 
+        ctk.CTkLabel(self.content_frame, text=data["overview"], anchor="w", wraplength=500,
+                     text_color=TEXT, font=font(13, "bold")).pack(fill="x", padx=8, pady=(4, 8))
         summary_bar = ctk.CTkFrame(self.content_frame, fg_color="transparent")
         summary_bar.pack(fill="x", padx=6, pady=(0, 10))
 
@@ -291,7 +293,7 @@ class HomePage(ctk.CTkFrame):
 
         hint_label = ctk.CTkLabel(
             summary_bar,
-            text="Comparacao feita com o periodo anterior equivalente.",
+            text="Face ao período anterior",
             font=font(11),
             text_color=TEXT_SUBTLE,
             anchor="e",
@@ -312,7 +314,7 @@ class HomePage(ctk.CTkFrame):
 
         profit_panel = self._create_chart_panel(
             self.charts_frame,
-            title="Lucro estimado",
+            title="Margem estimada",
             subtitle="Margem de componentes + mao de obra paga",
         )
         self.profit_canvas = self._create_canvas(profit_panel)
@@ -322,7 +324,7 @@ class HomePage(ctk.CTkFrame):
 
         money_panel = self._create_chart_panel(
             self.charts_frame,
-            title="Dinheiro ganho",
+            title="Pago sem IVA",
             subtitle="Receita paga acumulada no intervalo",
         )
         self.money_canvas = self._create_canvas(money_panel)
@@ -985,6 +987,10 @@ class HomePage(ctk.CTkFrame):
         }
 
     def _repair_profit(self, repair, components, labor_rates):
+        if repair.get("pricing"):
+            import json
+            items = json.loads(repair["pricing"])["parts"]
+            return self._safe_float(repair["total"]) - sum(i["cost"] * i["qty"] for i in items)
         component_profit = 0.0
         for ref, qty in self._collect_parts([repair]):
             if not isinstance(ref, int):
@@ -1056,7 +1062,7 @@ class HomePage(ctk.CTkFrame):
             return 0.0
 
     def _format_currency(self, value):
-        return f"{value:.2f} EUR"
+        return f"{value:,.2f} €".replace(",", " ").replace(".", ",")
 
     def _short_money(self, value):
         if value >= 1000:
@@ -1082,7 +1088,7 @@ class HomePage(ctk.CTkFrame):
     def restore_backup(self):
         """Restaura a base de dados a partir de um ficheiro de backup."""
         try:
-            current_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+            current_dir = os.path.dirname(os.path.dirname(self.app.db_manager.db_path))
             backups_dir = os.path.join(current_dir, "backups")
 
             if not os.path.exists(backups_dir):
@@ -1104,14 +1110,17 @@ class HomePage(ctk.CTkFrame):
             confirm_message = (
                 "Atencao! Isto vai substituir todos os dados atuais pelos do backup selecionado.\n\n"
                 f"Ficheiro: {os.path.basename(backup_file)}\n\n"
-                "Esta acao e irreversivel. Deseja continuar?"
+                "Será criada uma cópia antes da troca. Deseja continuar?"
             )
 
+            from database.recovery import inspect_backup
+            counts = inspect_backup(backup_file)
+            confirm_message += f"\n{counts[0]} clientes · {counts[1]} obras · {counts[2]} peças\nSó serão repostos os dados SQLite."
             if not messagebox.askyesno("Confirmar Restauro", confirm_message):
                 return
 
             def db_operation():
-                return self.app.db_manager.restore_backup(backup_file)
+                return self.app.db_manager.restore_backup(backup_file, counts)
 
             def callback(success, error):
                 if error:
@@ -1125,6 +1134,7 @@ class HomePage(ctk.CTkFrame):
                         "A aplicacao vai reiniciar para carregar os dados restaurados.",
                     )
 
+                    self.app.db_manager.close_connection()
                     self.app.root.destroy()
 
                     import subprocess
@@ -1134,7 +1144,8 @@ class HomePage(ctk.CTkFrame):
                         os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
                         "main.py",
                     )
-                    subprocess.Popen([python, script])
+                    subprocess.Popen([python] if getattr(sys, "frozen", False) else [python, script],
+                                     env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1"))
                     sys.exit(0)
                 else:
                     messagebox.showerror("Erro", "Falha ao restaurar backup. Verifique o ficheiro selecionado.")
@@ -1150,8 +1161,8 @@ class HomePage(ctk.CTkFrame):
             filename = filedialog.asksaveasfilename(
                 defaultextension=".xlsx",
                 filetypes=[("Excel files", "*.xlsx"), ("All files", "*.*")],
-                initialfile="Backup_Indutechpro.xlsx",
-                title="Exportar Backup Completo (.xlsx)",
+                initialfile="Indutechpro.xlsx",
+                title="Exportar Excel (.xlsx)",
             )
 
             if not filename:
@@ -1180,13 +1191,13 @@ class HomePage(ctk.CTkFrame):
                 if success:
                     messagebox.showinfo(
                         "Operacao Concluida",
-                        f"Backup completo exportado com sucesso.\n\n"
+                        f"Excel exportado com sucesso.\n\n"
                         f"Ficheiro: {os.path.basename(filename)}\n"
                         f"Localizacao: {os.path.dirname(filename)}\n\n"
                         "O ficheiro contem 3 folhas:\n"
                         "- Clientes\n"
                         "- Stock\n"
-                        "- Reparacoes",
+                        "- Reparações",
                     )
 
                     try:
@@ -1199,7 +1210,7 @@ class HomePage(ctk.CTkFrame):
                     except Exception:
                         pass
                 else:
-                    messagebox.showerror("Erro", "Falha ao exportar backup completo.")
+                    messagebox.showerror("Erro", "Falha ao exportar Excel.")
 
             run_db_operation(self.app.root, db_operation, callback)
 

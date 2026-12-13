@@ -4,6 +4,8 @@ Permite registar reparações e utilizar componentes do stock
 """
 
 import customtkinter as ctk
+from database.pricing import totals, line
+import json
 from tkinter import messagebox
 from typing import List, Dict
 from ui.utils import Debouncer, run_db_operation, run_db_operation_with_loading
@@ -141,20 +143,59 @@ class ServicePage(ctk.CTkFrame):
         # Only call refresh_components_list after UI is fully set up
         # Use after() to ensure all widgets are properly initialized
         self.after(100, self.refresh_components_list)
+        self.restore_draft()
+        self.after(10000, self.autosave)
+
+    draft_fields = ("client_name", "client_phone", "client_nif", "client_address", "problem_summary",
+                    "device_imei", "warranty_number", "hours", "electricity_hours", "package_weight", "horas_teste")
+
+    def save_draft(self):
+        data = {field: getattr(self, field + "_entry").get() for field in self.draft_fields}
+        data.update(description=self.description_text.get("1.0", "end-1c"), parts=self.selected_components,
+                    client_id=self.current_client_id, labor=self.labor_type_segmented.get(), test=self.test_toggle.get())
+        active = any(data[field] for field in (*self.draft_fields[:7], "description", "parts"))
+        value = json.dumps(data) if active else ""
+        if self.app.db_manager.get_setting("draft") != value:
+            return self.app.db_manager.set_setting("draft", value)
+        return True
+
+    def autosave(self):
+        self.save_draft()
+        self.after(10000, self.autosave)
+
+    def restore_draft(self):
+        value = self.app.db_manager.get_setting("draft")
+        if not value:
+            return
+        data = json.loads(value)
+        for field in self.draft_fields:
+            widget = getattr(self, field + "_entry")
+            widget.delete(0, "end")
+            widget.insert(0, data[field])
+        self.description_text.insert("1.0", data["description"])
+        self.current_client_id = data["client_id"]
+        self.selected_components = [tuple(item) for item in data["parts"]]
+        self.labor_type_segmented.set(data["labor"])
+        self.on_labor_type_changed(data["labor"])
+        if data["test"]:
+            self.test_toggle.select()
+            self.toggle_test_fields()
+        self.refresh_selected_list()
+        self.update_total()
 
     def setup_ui(self):
         """Configura a interface da página de reparações"""
         # Título
         _, buttons_frame = create_page_header(
             self,
-            "Nova Reparacao",
+            "Nova reparação",
             "Criar folha de obra, associar cliente e consumir componentes.",
         )
 
         # Botões (voltar e configurar taxa horária)
 
         # Botão configurar preços
-        create_toolbar_button(buttons_frame, "Configurar Precos", self.open_cost_settings, role="primary", width=150)
+        create_toolbar_button(buttons_frame, "Configurar preços", self.open_cost_settings, role="primary", width=150)
 
         # Botão voltar
         # Container principal
@@ -448,11 +489,13 @@ class ServicePage(ctk.CTkFrame):
 
         total_label = ctk.CTkLabel(
             total_frame,
-            text="Total:",
+            text="Com IVA",
             font=ctk.CTkFont(size=14, weight="bold"),
             text_color="#b8b8b8",
         )
         total_label.pack(side="left")
+        self.breakdown = ctk.CTkLabel(footer_frame, text="", font=ctk.CTkFont(size=12))
+        self.breakdown.pack(fill="x", pady=(0, 5))
 
         self.total_value_label = ctk.CTkLabel(
             total_frame,
@@ -476,7 +519,7 @@ class ServicePage(ctk.CTkFrame):
         # Botão de submissão no footer
         submit_button = create_button(
             footer_frame,
-            text="Salvar e Finalizar Reparação",
+            text="Registar reparação",
             command=safe_command(self.submit_repair),
             role="primary",
             height=42,
@@ -1329,7 +1372,7 @@ class ServicePage(ctk.CTkFrame):
             for comp_id, qty in self.selected_components:
                 component = _normalize_component(self.components_cache.get(comp_id))
                 if component:
-                    parts_total += component["price"] * qty
+                    parts_total += line(qty, component["price"])
 
         # Calcular mão de obra (baseado no tipo selecionado)
         try:
@@ -1404,11 +1447,12 @@ class ServicePage(ctk.CTkFrame):
                 test_total = 0.0
 
         # Calcular total: Peças + Mão de Obra + Eletricidade + Transporte + Testes
-        total = parts_total + labor_total + elec_total + transport_total + test_total
+        net, vat, total = totals(parts_total, line(qty, rate), line(elec_hours, elec_rate), transport_total, line(1, test_total))
 
         # SAFETY CHECK: Only update UI if the label exists
         if hasattr(self, 'total_value_label') and self.total_value_label is not None:
-            self.total_value_label.configure(text=f"{total:.2f} €")
+            self.total_value_label.configure(text=f"{total:.2f} €".replace(".", ","))
+            self.breakdown.configure(text=f"Líquido {net:.2f} €    ·    IVA 23%  {vat:.2f} €".replace(".", ","))
 
     def update_test_rate_label(self):
         """Atualiza a label informativa com a taxa atual de testes"""
@@ -1579,7 +1623,7 @@ class ServicePage(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 header,
-                text="Configurar Precos",
+                text="Configurar preços",
                 font=ctk.CTkFont(size=21, weight="bold"),
                 text_color="#f5f5f5",
                 anchor="w",
@@ -2112,7 +2156,7 @@ class ServicePage(ctk.CTkFrame):
                 self.refresh_selected_list()
                 return
 
-            subtotal = component["price"] * component_qty
+            subtotal = line(component_qty, component["price"])
             parts_total += subtotal
             # Use ID:QTY format instead of CODE (QTY) to avoid parsing issues with special characters
             used_parts_list.append(f"{comp_id}:{component_qty}")
@@ -2162,12 +2206,15 @@ class ServicePage(ctk.CTkFrame):
         test_total = horas_teste * preco_hora_teste
 
         # Calcular total: Peças + Mão de Obra + Eletricidade + Transporte + Testes
-        total = parts_total + labor_total + elec_total + transport_cost + test_total
+        total = totals(parts_total, line(labor_qty, rate), line(electricity_hours, elec_rate), transport_cost,
+                       line(horas_teste, preco_hora_teste))[0]
+        selected_client_id = self.current_client_id
 
         # Executar operações de BD em background
         def db_operation():
             return self.app.db_manager.add_repair_with_stock_update(
                 client=client_name,
+                selected_client_id=selected_client_id,
                 phone=client_phone,
                 nif=client_nif,
                 address=client_address,
@@ -2196,6 +2243,10 @@ class ServicePage(ctk.CTkFrame):
 
             messagebox.showinfo("Operação Concluída", f"Reparação registada com sucesso. ID: {repair_id}")
 
+            self.app.db_manager.set_setting("draft", "")
+            for field in (self.electricity_hours_entry, self.package_weight_entry):
+                field.delete(0, "end")
+                field.insert(0, "0")
             # Limpar formulário
             self.client_name_entry.delete(0, "end")
             self.client_phone_entry.delete(0, "end")

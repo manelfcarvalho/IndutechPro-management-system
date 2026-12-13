@@ -1,0 +1,51 @@
+name: IndutechPro CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ['3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m ruff check --select E9,F63,F7,F82
+      - run: python -m unittest discover tests -v
+      - run: sudo apt-get update && sudo apt-get install -y xvfb xauth
+      - run: xvfb-run -a python -m scripts.smoke_ui
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - run: python -m unittest discover tests -v
+      - run: python build_exe.py
+      - name: Testar executável isolado
+        run: |
+          $p = Start-Process dist/Indutechpro.exe -ArgumentList '--self-test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Falha no arranque" }
+          if (Test-Path dist/database) { throw "Dados criados na pasta de distribuição" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Indutechpro-windows-x64
+          path: dist/Indutechpro.exe
+          if-no-files-found: error
