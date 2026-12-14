@@ -1,5 +1,6 @@
 """Shared list behaviour for repairs, customers and parts."""
 
+import json
 from datetime import date, timedelta
 from tkinter import messagebox
 
@@ -8,7 +9,8 @@ import customtkinter as c
 from database.office import STAGES, Query, read
 from ui import kit as k
 from ui import workshop
-from ui.grid import Grid
+from ui.grid import Grid, COLUMNS
+from ui.panel import Panel, Scroll, short_date
 from ui.utils import run_db_operation
 
 
@@ -62,15 +64,15 @@ class Listing(c.CTkFrame):
         if section == "clients":
             filters = k.frame(panel)
             filters.pack(fill="x", padx=14, pady=(0, 12))
-            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 218)
+            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 210)
             self.mode.pack(side="left")
-            self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 145)
+            self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 130)
             self.payment.pack(side="left", padx=8)
             self.period = k.menu(
                 filters,
                 ["Todas as datas", "Hoje", "Últimos 7 dias", "Últimos 30 dias", "Este mês", "Intervalo…"],
                 self.set_period,
-                185,
+                166,
             )
             self.period.pack(side="left")
         elif section == "stock":
@@ -86,6 +88,7 @@ class Listing(c.CTkFrame):
                 k.button(tools, title, fn).pack(side="left", padx=(0, 6))
         footer = k.frame(panel)
         footer.pack(side="bottom", fill="x", padx=14, pady=10)
+        k.button(footer, "Colunas", self.column_menu, "quiet", "settings").pack(side="left", padx=(0, 8))
         self.counter = k.label(footer, "", 12, k.MUTED)
         self.counter.pack(side="left")
         self.next = k.button(footer, "Seguinte", lambda: self.move(1))
@@ -94,6 +97,81 @@ class Listing(c.CTkFrame):
         self.previous.pack(side="right", padx=6)
         self.grid_view = Grid(panel, section, self.open_record, self.filtered, self.quick)
         self.grid_view.pack(fill="both", expand=True, padx=2, pady=(0, 2))
+
+        self.pref_key = "table_" + section
+        self.saved_view = ""
+        self.restore_view()
+
+    def column_menu(self):
+        import tkinter as tk
+
+        if getattr(self, "_columns_menu", None):
+            self._columns_menu.destroy()
+        menu = self._columns_menu = tk.Menu(self, tearoff=0)
+        grid = self.grid_view
+
+        def toggle(key):
+            grid.hidden.symmetric_difference_update({key})
+            if grid.order in grid.hidden:
+                grid.order = ""
+                grid.desc = False
+                self.filtered()
+            else:
+                grid.draw()
+                self.save_view()
+
+        for key, title, *_ in COLUMNS[self.section]:
+            menu.add_command(
+                label=("✓  " if key not in grid.hidden else "     ") + title,
+                state="disabled" if key in self.required else "normal",
+                command=lambda key=key: toggle(key),
+            )
+        menu.add_separator()
+        menu.add_command(label="Repor colunas", command=self.reset_columns)
+        menu.tk_popup(*self.winfo_pointerxy())
+
+    def reset_columns(self):
+        self.grid_view.hidden.clear()
+        self.grid_view.draw()
+        self.save_view()
+
+    def save_view(self):
+        grid = self.grid_view
+        data = dict(hidden=sorted(grid.hidden), order=grid.order, desc=grid.desc)
+        if self.mode:
+            data["mode"] = self.mode.get()
+        if self.payment:
+            data.update(payment=self.payment.get(), period=self.period.get(), start=self.start, end=self.end)
+        value = json.dumps(data)
+        if value != self.saved_view and self.app.db_manager.set_setting(self.pref_key, value):
+            self.saved_view = value
+
+    def restore_view(self):
+        self.required = {"clients": {"id", "client"}, "stock": {"code", "name"}, "client_list": {"name"}}[self.section]
+        grid = self.grid_view
+        try:
+            self.saved_view = self.app.db_manager.get_setting(self.pref_key, "{}")
+            data = json.loads(self.saved_view)
+            keys = {col[0] for col in COLUMNS[self.section]}
+            grid.hidden = (set(data.get("hidden", [])) & keys) - self.required
+            if data.get("order") in keys - grid.hidden:
+                grid.order = data["order"]
+                grid.desc = bool(data.get("desc"))
+            for key, widget in (("mode", self.mode), ("payment", self.payment)):
+                if widget and data.get(key) in widget.cget("values"):
+                    widget.set(data[key])
+            if self.payment:
+                period = data.get("period", "Todas as datas")
+                if period in self.period.cget("values")[:-1]:
+                    self.period.set(period)
+                    self.apply_period(period)
+                elif data.get("start") and data.get("end"):
+                    a, b = date.fromisoformat(data["start"]), date.fromisoformat(data["end"])
+                    self.start, self.end = str(a), str(b)
+                    self.last_period = f"{a:%d/%m/%y} – {b:%d/%m/%y}"
+                    self.period.set(self.last_period)
+        except (ValueError, TypeError, AttributeError):
+            self.saved_view = ""
 
     def move(self, delta):
         self.offset = max(0, self.offset + self.size * delta)
@@ -127,7 +205,6 @@ class Listing(c.CTkFrame):
         self.filtered()
 
     def set_period(self, period):
-        today = date.today()
         if period == "Intervalo…":
             from tkcalendar import DateEntry
 
@@ -155,6 +232,11 @@ class Listing(c.CTkFrame):
 
             k.button(win, "Aplicar", apply, "main").pack(pady=18)
             return
+        self.apply_period(period)
+        self.filtered()
+
+    def apply_period(self, period):
+        today = date.today()
         self.last_period = period
         self.start = str(
             {
@@ -165,14 +247,17 @@ class Listing(c.CTkFrame):
             }.get(period, "")
         )
         self.end = str(today) if self.start else ""
-        self.filtered()
 
     def refresh_data(self, force=False):
+        if self.app.panel and getattr(self.app.panel, "owner_grid", None) is self.grid_view:
+            self.app.close_panel()
         if self.pending:
             self.after_cancel(self.pending)
             self.pending = None
         self.generation += 1
         request = self.generation
+        if self.payment and self.period.get() in self.period.cget("values")[:-1]:
+            self.apply_period(self.period.get())
         mode = self.mode.get() if self.mode else ""
         self.low.set(int(mode in ("A encomendar", "Esgotado")))
         q = Query(
@@ -187,6 +272,7 @@ class Listing(c.CTkFrame):
             self.offset,
             self.size,
         )
+        self.save_view()
         self.previous.configure(state="disabled")
         self.next.configure(state="disabled")
 
@@ -208,6 +294,8 @@ class Listing(c.CTkFrame):
         run_db_operation(self.app.root, lambda: read(self.app.db_manager, q), done)
 
     def quick(self, row, key, event):
+        if self.app.panel and not self.app.close_panel():
+            return True
         if key == "payment_status":
             self.pay(row)
             return True
@@ -249,15 +337,13 @@ class Listing(c.CTkFrame):
     def open_record(self, row):
         if self.section == "client_list":
             return workshop.client_history(self, row)
-        win = workshop.window(
-            self,
-            {"clients": "Ficha de obra", "stock": "Componente", "client_list": "Ficha de cliente"}[self.section],
-            "490x565",
-        )
-        win.configure(fg_color=k.BG)
-        win.bind("<Escape>", lambda e: win.destroy())
+        if not self.app.close_panel():
+            return
+        win = Panel(self.app, "Ficha de obra" if self.section == "clients" else "Componente")
+        self.grid_view.mark(row["id"])
+        win.owner_grid = self.grid_view
         content = k.frame(win)
-        content.pack(fill="both", expand=True, padx=22, pady=20)
+        content.pack(fill="both", expand=True, padx=15, pady=(4, 14))
         name = row.get("client") or row.get("name")
         k.label(
             content,
@@ -271,7 +357,7 @@ class Listing(c.CTkFrame):
         actions = k.frame(content)
         actions.pack(side="bottom", fill="x", pady=(12, 0))
         actions.grid_columnconfigure((0, 1), weight=1, uniform="buttons")
-        detail = c.CTkScrollableFrame(content, fg_color=k.PANEL, corner_radius=11)
+        detail = Scroll(content, fg_color=k.BG, corner_radius=11)
         detail.pack(fill="both", expand=True)
 
         def info(title, value):
@@ -292,8 +378,10 @@ class Listing(c.CTkFrame):
             info("Descrição", row["description"])
             info("Valor líquido", f"{k.money(row['total'])}   ·   {row['payment_status']}")
             info("Contacto", row.get("phone"))
-            info("Entrega prevista", row.get("due_date"))
-            info("Garantia até", row.get("warranty_until"))
+            info("Entrega prevista", short_date(row.get("due_date")))
+            info("Garantia até", short_date(row.get("warranty_until")))
+            if row.get("technical_notes"):
+                info("Notas técnicas internas", row["technical_notes"])
             selector = k.menu(actions, list(STAGES), lambda stage: (win.destroy(), self.status(row, stage)), 212)
             selector.set(row["repair_status"])
             selector.grid(row=0, column=0, sticky="ew", padx=3, pady=3)
@@ -302,8 +390,13 @@ class Listing(c.CTkFrame):
             )
             action(2, "Editar obra", lambda: self.open_edit_repair_window(row["id"]))
             action(3, "Guardar PDF", lambda: self.generate_pdf(row), "main")
-            action(4, "Prazos e garantia", lambda: workshop.job(self, row))
+            action(4, "Prazos e notas", lambda: workshop.job(self, row))
             action(5, "Ficha completa", lambda: self.show_repair_details(row))
+            from database.equipment import serial_key
+            from ui.equipment import show_equipment
+
+            if serial_key(row.get("device_imei")):
+                action(7, "Histórico do equipamento", lambda: show_equipment(self.app, row["device_imei"]))
             action(6, "Eliminar obra", lambda: self.safe_delete(row), "danger")
         else:
             info("Referência", row["code"])

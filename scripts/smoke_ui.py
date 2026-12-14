@@ -144,7 +144,7 @@ def main():
                     scroll_before = app.root.bind_all("<MouseWheel>")
                     show_settings(app, "Tarifas")
                     win = app.settings_window
-                    assert win.title() == "Definições da empresa"
+                    assert app.panel is win
                     win.add_rule("10", "14,5")
 
                     def save_settings():
@@ -157,7 +157,7 @@ def main():
                         assert app.pages["service"].vat == 15
                         assert db.get_transport_rules()[-1] == {"max": 10, "price": 14.5}
                         completed.append("editors")
-                        app.root.destroy()
+                        check_panels()
 
                     app.root.after(500, save_settings)
 
@@ -165,6 +165,42 @@ def main():
 
             app.pages["clients"].open_edit_repair_window(33)
             app.root.after(450, check_editors)
+
+        def check_panels():
+            page = app.show_page("clients")
+            page.reset()
+            app.root.geometry("1280x800+0+0")
+
+            def record():
+                row = next(row for row in page.grid_view.rows if row["id"] == 1)
+                page.open_record(row)
+                assert page.grid_view.marked == 1
+                app.root.after(350, history)
+
+            def history():
+                capture("normal", "painel")
+                app.close_panel()
+                assert page.grid_view.marked is None
+                app.root.geometry("1150x760+0+0")
+                service = app.show_page("service")
+                service.device_imei_entry.insert(0, "exemplo-000")
+                service.check_equipment()
+                app.root.after(670, equipment)
+
+            def equipment():
+                service = app.pages["service"]
+                assert "3 obras" in service.device_button.cget("text")
+                service.open_equipment()
+                app.root.after(600, finish)
+
+            def finish():
+                capture("normal", "equipamento")
+                app.close_panel()
+                assert app.pages["service"].device_imei_entry.get() == "exemplo-000"
+                app.show_page("clients")
+                app.root.destroy()
+
+            app.root.after(500, record)
 
         def advance():
             case = next(cases, None)
@@ -190,6 +226,10 @@ def main():
                 part = db.get_component_by_id(1)
                 service.components_cache[1] = part
                 service.adjust(part, 1)
+                widget = service.component_rows[1][0]
+                service.adjust(part, 1)
+                service.adjust(part, -1)
+                assert service.component_rows[1][0] is widget
                 service.select_tab("Custos")
                 assert service.values()[0][-1] == 43.05
                 with patch("tkinter.messagebox.askyesno", return_value=True):

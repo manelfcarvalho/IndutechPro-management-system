@@ -84,6 +84,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.app = app
         self.db = app.db_manager
         self.saving = False
+        self.component_rows = {}
+        self.empty_label = None
         self.selected_components = []
         self.current_client_id = None
         self.components_cache = {}
@@ -142,7 +144,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.total_value_label.pack(side="bottom", anchor="w", padx=15, pady=(0, 5))
         k.label(self.summary, "Total com IVA", 12, k.MUTED).pack(side="bottom", anchor="w", padx=15)
         self.costs = []
-        for i, name in enumerate(("Componentes", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")):
+        for i, name in enumerate(
+            ("Componentes", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")
+        ):
             if i == 5:
                 k.frame(self.summary, k.EDGE, height=1).pack(fill="x", padx=15, pady=4)
             row = k.frame(self.summary)
@@ -190,6 +194,12 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
     def build_equipment(self, body):
         self.section(body, "Equipamento")
         self.pair(body, ("problem_summary", "Tipo de equipamento *", ""), ("device_imei", "Série ou IMEI", ""))
+        if not hasattr(self, "original"):
+            self.device_bar = k.frame(body, height=1)
+            self.device_bar.pack(fill="x", padx=11)
+            self.device_button = k.button(self.device_bar, "", self.open_equipment, "normal", "clock")
+            self.device_timer = None
+            self.device_imei_entry.bind("<KeyRelease>", self.check_equipment, add="+")
         self.pair(body, ("warranty_number", "N.º de garantia", ""))
         k.label(body, "Descrição da avaria *", 12, k.MUTED, True).pack(anchor="w", padx=11, pady=(4, 5))
         self.description_text = ctk.CTkTextbox(
@@ -203,6 +213,39 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             wrap="word",
         )
         self.description_text.pack(fill="x", padx=11, pady=(0, 14))
+
+    def check_equipment(self, event=None):
+        from database.equipment import matches, serial_key
+
+        if self.device_timer:
+            self.after_cancel(self.device_timer)
+        self.device_button.pack_forget()
+        self.device_bar.configure(height=1)
+        serial = serial_key(self.device_imei_entry.get())
+
+        def ready(result, error):
+            if not self.winfo_exists() or serial != serial_key(self.device_imei_entry.get()):
+                return
+            if error or result[1]:
+                n = result[1] if result else 0
+                text = (
+                    "Consultar histórico"
+                    if error
+                    else ("1 obra anterior" if n == 1 else f"{n} obras anteriores") + " · Ver histórico"
+                )
+                self.device_button.configure(text=text)
+                self.device_button.pack(anchor="w", pady=4)
+
+        def search():
+            self.device_timer = None
+            run_db_operation(self.app.root, lambda: matches(self.db, serial, summary=True), ready)
+
+        self.device_timer = self.after(230, search) if serial else None
+
+    def open_equipment(self):
+        from ui.equipment import show_equipment
+
+        show_equipment(self.app, self.device_imei_entry.get())
 
     def build_parts(self, body):
         self.section(body, "Adicionar componentes")
@@ -333,18 +376,41 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
 
     def refresh_selected_list(self):
         holder = self.selected_list_container
-        for child in holder.winfo_children():
-            child.destroy()
-        if not self.selected_components:
-            k.label(holder, "Sem componentes adicionados", 13, k.MUTED).pack(anchor="w", padx=5, pady=6)
-        for key, n in self.selected_components:
-            part = self.components_cache.get(key, dict(id=key, qty=0, name="Componente indisponível", price=0))
-            row = k.frame(holder)
-            row.pack(fill="x", pady=3)
-            k.button(row, "+", lambda p=part: self.adjust(p, 1), width=34).pack(side="right")
-            k.label(row, str(n), 13, k.INK, True).pack(side="right", padx=9)
-            k.button(row, "−", lambda p=part: self.adjust(p, -1), width=34).pack(side="right")
-            k.label(row, f"{part['name']}  ·  {k.money(line(n, part['price']))}", 12, k.INK).pack(side="left", padx=5)
+        active = dict(self.selected_components)
+        for key in self.component_rows.keys() - active.keys():
+            self.component_rows.pop(key)[0].destroy()
+        if not active:
+            if self.empty_label is None:
+                self.empty_label = k.label(holder, "Sem componentes adicionados", 13, k.MUTED)
+                self.empty_label.pack(anchor="w", padx=5, pady=6)
+            return
+        if self.empty_label is not None:
+            self.empty_label.destroy()
+            self.empty_label = None
+
+        def adjust(key, delta):
+            part = self.components_cache.get(key, dict(id=key, qty=0))
+            self.adjust(part, delta)
+
+        for key, n in active.items():
+            part = self.components_cache.get(key, dict(name="Componente indisponível", price=0))
+            fingerprint = (n, part["name"], part["price"])
+            if key not in self.component_rows:
+                row = k.frame(holder)
+                row.pack(fill="x", pady=3)
+                k.button(row, "+", lambda i=key: adjust(i, 1), width=34).pack(side="right")
+                qty = k.label(row, "", 13, k.INK, True)
+                qty.pack(side="right", padx=9)
+                k.button(row, "−", lambda i=key: adjust(i, -1), width=34).pack(side="right")
+                label = k.label(row, "", 12, k.INK)
+                label.pack(side="left", padx=5)
+            else:
+                row, qty, label, old = self.component_rows[key]
+                if old == fingerprint:
+                    continue
+            qty.configure(text=str(n))
+            label.configure(text=f"{part['name']}  ·  {k.money(line(n, part['price']))}")
+            self.component_rows[key] = (row, qty, label, fingerprint)
 
     def load_rates(self):
         from database.pricing import rates_for, vat_rate
@@ -443,6 +509,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.toggle_test_fields()
         self.refresh_selected_list()
         self.select_tab("Identificação")
+        self.check_equipment()
         self.db.set_setting("draft", "")
         self.indicator.configure(text="Rascunho local")
 
@@ -538,6 +605,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             widget.insert(0, data[field])
         self.description_text.delete("1.0", "end")
         self.description_text.insert("1.0", data["description"])
+        self.check_equipment()
         self.current_client_id = data["client_id"]
         self.selected_components = [tuple(item) for item in data["parts"]]
         self.labor_type_segmented.set(data["labor"])

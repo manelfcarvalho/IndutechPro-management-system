@@ -1,6 +1,7 @@
 """One drawing surface per table, with keyboard selection and adaptive columns."""
 
 import tkinter as tk
+from functools import lru_cache
 from tkinter import font as tkfont
 
 import customtkinter as c
@@ -53,8 +54,8 @@ SWATCHES = {
 }
 
 
-def columns(section, width):
-    active = [col for col in COLUMNS[section] if width >= col[3]]
+def columns(section, width, hidden=()):
+    active = [col for col in COLUMNS[section] if width >= col[3] and col[0] not in hidden]
     total = sum(col[2] for col in active)
     x = 14
     result = []
@@ -72,6 +73,9 @@ class Grid(c.CTkFrame):
         self.open_item = open_item
         self.sort = sort
         self.quick = quick
+        self.hidden = set()
+        self.cols = []
+        self.marked = None
         self.order = ""
         self.desc = False
         self.rows = []
@@ -83,6 +87,7 @@ class Grid(c.CTkFrame):
             for n in (14, 12)
             for family, weight in (k.face(), k.face(True))
         ]
+        self.measure = lru_cache(maxsize=1024)(lambda index, text: self.fonts[index].measure(text))
         self.head = tk.Canvas(self, height=round(34 * self.scale), bg=k.SOFT, highlightthickness=0, width=1)
         self.head.pack(fill="x")
         self.body = tk.Canvas(self, bg=k.PANEL, highlightthickness=0, height=1, width=1, takefocus=1)
@@ -127,10 +132,21 @@ class Grid(c.CTkFrame):
             index = -1
         if index == self.index:
             return
-        self.body.itemconfigure(f"r{self.index}", fill=k.PANEL)
+        self.body.itemconfigure(f"r{self.index}", fill=self.background(self.index))
         self.index = index
-        self.body.itemconfigure(f"r{index}", fill="#292E36")
+        self.body.itemconfigure(f"r{index}", fill=self.background(index) if self.is_marked(index) else "#292E36")
         self.body.configure(cursor="hand2" if index >= 0 else "")
+
+    def is_marked(self, i):
+        return 0 <= i < len(self.rows) and self.rows[i].get("id") == self.marked and self.marked is not None
+
+    def background(self, i):
+        return "#493127" if self.is_marked(i) else k.PANEL
+
+    def mark(self, record_id):
+        self.marked = record_id
+        for i in range(len(self.rows)):
+            self.body.itemconfigure(f"r{i}", fill=self.background(i))
 
     def step(self, delta):
         if not self.rows:
@@ -152,7 +168,7 @@ class Grid(c.CTkFrame):
 
     def sort_at(self, event):
         key = self.column(event.x)
-        if key and key != "address":
+        if key:
             self.desc = self.order == key and not self.desc
             self.order = key
             self.sort()
@@ -170,11 +186,11 @@ class Grid(c.CTkFrame):
         face = self.fonts[font]
         value = " ".join(str(value or "—").split())
         limit = width * self.scale
-        if face.measure(value) > limit:
+        if self.measure(font, value) > limit:
             lo, hi = 0, len(value)
             while lo < hi:
                 mid = (lo + hi + 1) // 2
-                if face.measure(value[:mid] + "…") <= limit:
+                if self.measure(font, value[:mid] + "…") <= limit:
                     lo = mid
                 else:
                     hi = mid - 1
@@ -185,16 +201,18 @@ class Grid(c.CTkFrame):
         fg, bg = SWATCHES.get(kind, (k.MUTED, k.SOFT))
         s = self.scale
         name = {"Pronto a Entregar": "Pronta", "Aguardar Componentes": "Aguarda componentes"}.get(value, value)
-        if self.fonts[3].measure(name) > (w - 28) * s:
+        if self.measure(3, name) > (w - 28) * s:
             name = {"Aguarda componentes": "Componentes", "Em Análise": "Análise"}.get(name, name)
-            if name == "Componentes" and self.fonts[3].measure(name) > (w - 28) * s:
+            if name == "Componentes" and self.measure(3, name) > (w - 28) * s:
                 name = "Aguarda"
-        width = min(w - 6, 29 + self.fonts[3].measure(name) / s)
+        width = min(w - 6, 29 + self.measure(3, name) / s)
         self.body.create_line((x + 11) * s, y, (x + width - 11) * s, y, fill=bg, width=round(23 * s), capstyle="round")
         self.body.create_oval((x + 8) * s, y - 2.5 * s, (x + 13) * s, y + 2.5 * s, fill=fg, outline="")
         self.text(self.body, x + 18, y, name, width - 21, fg, 3)
 
     def schedule_draw(self, event):
+        if self.rows and event.width == getattr(self, "drawn_width", None):
+            return
         if self.resize_job is None:
             self.resize_job = self.after(32, self.draw)
 
@@ -207,19 +225,25 @@ class Grid(c.CTkFrame):
         width = canvas.winfo_width() / s
         if width < 100:
             return
-        self.cols = columns(self.section, width)
+        self.drawn_width = canvas.winfo_width()
+        self.cols = columns(self.section, width, self.hidden)
         self.head.delete("all")
         canvas.delete("all")
         for key, title, x, w in self.cols:
             arrow = (" ↓" if self.desc else " ↑") if self.order == key else ""
-            self.text(self.head, x, 17 * s, title + arrow, w - 2, k.MUTED, 3)
+            active = self.order == key
+            if self.quick and key in ("repair_status", "payment_status") and not arrow:
+                arrow = " ▾"
+            self.text(self.head, x, 17 * s, title, w - (16 if arrow else 2), k.ORANGE if active else k.MUTED, 3)
+            if arrow:
+                self.text(self.head, x + w - 5, 17 * s, arrow, 16, k.ORANGE if active else k.MUTED, 3, anchor="e")
         canvas.configure(scrollregion=(0, 0, width * s, len(self.rows) * self.rh))
         if not self.rows:
             self.text(canvas, width / 2, canvas.winfo_height() / 2, self.message, width - 20, k.MUTED, anchor="center")
         for i, row in enumerate(self.rows):
             y = (i + 0.5) * self.rh
             canvas.create_rectangle(
-                0, i * self.rh, width * s, (i + 1) * self.rh, fill=k.PANEL, outline="", tags=f"r{i}"
+                0, i * self.rh, width * s, (i + 1) * self.rh, fill=self.background(i), outline="", tags=f"r{i}"
             )
             canvas.create_line(12 * s, (i + 1) * self.rh - 1, width * s, (i + 1) * self.rh - 1, fill=k.EDGE)
             for key, _, x, w in self.cols:

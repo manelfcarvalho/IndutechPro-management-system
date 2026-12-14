@@ -1,7 +1,7 @@
 """Client record with bounded history and payment actions."""
 
 from tkinter import messagebox
-import customtkinter as c
+from ui.panel import Panel
 from database.office import display_row
 from ui import kit as k
 from ui.grid import Grid
@@ -34,16 +34,14 @@ def history(db, client_id, mode, offset, size=20):
 
 
 def client_history(page, client):
-    from ui.workshop import job
 
     app = page.app
     db = app.db_manager
-    win = c.CTkToplevel(app.root, fg_color=k.BG)
-    win.title("Ficha de cliente")
-    win.geometry(f"{min(935, win.winfo_screenwidth() - 40)}x{min(650, win.winfo_screenheight() - 70)}")
-    win.minsize(735, 510)
-    win.transient(app.root)
-    win.bind("<Escape>", lambda e: win.destroy())
+    if not app.close_panel():
+        return
+    win = Panel(app, "Ficha de cliente", 665)
+    page.grid_view.mark(client["id"])
+    win.owner_grid = page.grid_view
     body = k.frame(win)
     body.pack(fill="both", expand=True, padx=19, pady=16)
     top = k.frame(body)
@@ -59,7 +57,7 @@ def client_history(page, client):
     button("Nova reparação", lambda: app.new_for(client), "main")
     button("Editar", lambda: page.open_client_dialog(client), "normal")
     button("Eliminar", lambda: page.delete_client(client), "danger")
-    k.label(top, client["name"], 21, k.INK, True, wraplength=365, justify="left").pack(side="left")
+    k.label(top, client["name"], 21, k.INK, True, wraplength=225, justify="left").pack(side="left")
     details = [client.get("phone"), "NIF " + client["nif"] if client.get("nif") else "", client.get("address")]
     k.label(body, "    ·    ".join(filter(None, details)), 13, k.MUTED, wraplength=650, justify="left").pack(
         anchor="w", pady=(4, 13)
@@ -84,7 +82,7 @@ def client_history(page, client):
     k.label(head, "Histórico", 16, k.INK, True).pack(side="left")
     mode = k.menu(head, ["Todas as obras", "Pago", "Pendente"], lambda _: load(0), 156)
     mode.pack(side="right")
-    k.label(head, "Clique no pagamento para o alterar.", 12, k.MUTED).pack(side="right", padx=14)
+    k.label(head, "Clique para alterar o pagamento.", 12, k.MUTED).pack(side="right", padx=8)
     offset = generation = 0
     busy = False
 
@@ -127,7 +125,20 @@ def client_history(page, client):
     bar.pack(side="bottom", fill="x", padx=12, pady=9)
     position = k.label(bar, "", 12, k.MUTED)
     position.pack(side="left")
-    table = Grid(panel, "history", lambda row: job(page, row), quick=quick)
+
+    def open_repair(row):
+        from database.office import Query, read
+
+        def ready(result, error):
+            if not win.winfo_exists():
+                return
+            if error or not result[0]:
+                return messagebox.showwarning("Obra", str(error or "Obra indisponível."))
+            app.open_result("clients", result[0][0])
+
+        run_db_operation(app.root, lambda: read(db, Query("clients", "#" + str(row["id"]))), ready)
+
+    table = Grid(panel, "history", open_repair, quick=quick)
     table.pack(fill="both", expand=True, padx=2)
 
     def load(start):

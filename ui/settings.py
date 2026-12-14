@@ -1,6 +1,6 @@
 """One preferences window for all company settings."""
 
-import sys
+from ui.panel import Panel, Scroll
 from tkinter import messagebox
 
 import customtkinter as c
@@ -15,40 +15,34 @@ def show_settings(app, tab="Empresa", source=None):
     window = getattr(app, "settings_window", None)
     if window and window.winfo_exists():
         window.tabs.set(tab)
-        if window.state() == "iconic":
-            window.deiconify()
-        window.lift()
         window.focus_set()
         return
-    app.settings_window = Settings(app, tab, source)
+    if app.close_panel():
+        app.settings_window = Settings(app, tab, source)
+        editor = getattr(source, "win", None)
+        if editor and editor.winfo_exists():
+            editor.withdraw()
+
+            def resume(event):
+                if event.widget is app.settings_window and editor.winfo_exists():
+                    editor.deiconify()
+
+            import tkinter as tk
+
+            tk.Misc.bind(app.settings_window, "<Destroy>", resume, add="+")
 
 
-class SettingsPanel(c.CTkScrollableFrame):
-    def bind_all(self, sequence=None, func=None, add=None):
-        # CTk 5.2.2 registers wheel and Shift callbacks globally and leaves
-        # them behind on close. Let the settings window own their lifetime.
-        return self.winfo_toplevel().bind(sequence, func, add)
-
-
-class Settings(c.CTkToplevel):
+class Settings(Panel):
     def __init__(self, app, tab, source):
-        super().__init__(app.root, fg_color=k.BG)
+        super().__init__(app, "Definições da empresa", 665)
         self.app, self.db, self.source = app, app.db_manager, source
-        self.title("Definições da empresa")
-        self.geometry(f"665x{min(590, self.winfo_screenheight() - 70)}")
-        self.minsize(575, 455)
-        # Keep normal Mac windows independently movable. In full screen the
-        # dialog needs its parent to stay in the same macOS Space.
-        if sys.platform != "darwin" or app.root.attributes("-fullscreen"):
-            self.transient(app.root)
         self.entries = {}
         self.rules = []
         self.data = prefs.read(self.db, {**prefs.COMPANY, **prefs.RATES})
-        k.label(self, "Definições", 24, k.INK, True).pack(anchor="w", padx=21, pady=(15, 0))
         footer = k.frame(self)
         footer.pack(side="bottom", fill="x", padx=20, pady=14)
         k.button(footer, "Guardar definições", self.save, "main", "check").pack(side="right")
-        k.button(footer, "Cancelar", self.destroy, "quiet").pack(side="right", padx=6)
+        k.button(footer, "Cancelar", self.dismiss, "quiet").pack(side="right", padx=6)
         self.tabs = c.CTkTabview(
             self,
             fg_color=k.PANEL,
@@ -83,8 +77,17 @@ class Settings(c.CTkToplevel):
         for rule in sorted(self.db.get_transport_rules(), key=lambda r: float(r.get("max", r.get("max_weight", 0)))):
             self.add_rule(rule.get("max", rule.get("max_weight")), rule["price"])
 
+        def values():
+            return ([field.get() for field in self.entries.values()], [(a.get(), b.get()) for a, b in self.rules])
+
+        initial = values()
+        self.before_close = lambda: (
+            values() == initial
+            or messagebox.askyesno("Alterações por guardar", "Descartar alterações às definições?", default="no")
+        )
+
     def panel(self, name, title):
-        panel = SettingsPanel(self.tabs.tab(name), fg_color=k.PANEL, scrollbar_button_color=k.EDGE)
+        panel = Scroll(self.tabs.tab(name), fg_color=k.PANEL, scrollbar_button_color=k.EDGE)
         panel.pack(fill="both", expand=True, padx=10, pady=6)
         k.label(panel, title, 17, k.INK, True).pack(anchor="w", pady=(9, 12))
         return panel

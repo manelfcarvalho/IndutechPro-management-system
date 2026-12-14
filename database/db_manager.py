@@ -132,7 +132,9 @@ class DatabaseManager(ClientOperationsMixin):
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 if version > 1:
                     raise ValueError("Base de dados de uma versão mais recente.")
-                if version == 0 and conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone():
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone() and (
+                    version == 0 or "technical_notes" not in {r[1] for r in conn.execute("PRAGMA table_info(repairs)")}
+                ):
                     recovery.backup(self)
         self.init_database()
         self._initialized = True
@@ -459,7 +461,7 @@ class DatabaseManager(ClientOperationsMixin):
             conn.commit()
 
             for table, name, kind in [
-                ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
+                ("repairs", "technical_notes", "TEXT"), ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
                 ("repairs", "due_date", "TEXT"), ("repairs", "warranty_until", "TEXT"),
                 ("components", "location", "TEXT"), ("components", "minimum", "INTEGER DEFAULT 5"),
             ]:
@@ -472,6 +474,7 @@ class DatabaseManager(ClientOperationsMixin):
                 CREATE INDEX IF NOT EXISTS idx_movements_code_id ON movements(code, id);
                 CREATE INDEX IF NOT EXISTS idx_repairs_client_date ON repairs(client_id, date, id);
                 CREATE INDEX IF NOT EXISTS idx_components_name_nocase ON components(name COLLATE NOCASE, id);
+                CREATE INDEX IF NOT EXISTS idx_equipment_history ON repairs(upper(trim(device_imei)), date DESC, id DESC);
                 CREATE INDEX IF NOT EXISTS idx_repairs_paid_at ON repairs(paid_at);
                 CREATE TRIGGER IF NOT EXISTS stock_change AFTER UPDATE OF qty ON components
                 WHEN NEW.qty != OLD.qty BEGIN

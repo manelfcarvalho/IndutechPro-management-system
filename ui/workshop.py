@@ -17,34 +17,52 @@ def window(page, title, size="740x530"):
 
 
 def job(page, repair):
-    from datetime import date
+    from datetime import datetime
+    from database.equipment import save_details
+    from ui import kit as k
+    from ui.panel import Panel, short_date
 
-    db = page.app.db_manager
-    rid = repair["id"]
-    win = window(page, f"Obra #{rid} · {repair['client']}", "400x250")
-    fields = {}
+    app = page.app
+    if not app.close_panel():
+        return
+    win = Panel(app, f"Prazos e notas · Obra #{repair['id']}")
+    fields = []
     for key, title in [("due_date", "Entrega prevista"), ("warranty_until", "Garantia até")]:
-        ctk.CTkLabel(win, text=title + " (AAAA-MM-DD)").pack()
-        fields[key] = ctk.CTkEntry(win, width=255)
-        fields[key].insert(0, repair.get(key) or "")
-        fields[key].pack()
+        k.label(win, title + " · DD/MM/AAAA", 12, k.MUTED).pack(anchor="w", padx=16, pady=(8, 3))
+        field = k.field(win)
+        if repair.get(key):
+            field.insert(0, short_date(repair[key]))
+        field.pack(fill="x", padx=16)
+        fields.append(field)
+    k.label(win, "Notas técnicas internas · excluídas do PDF", 13, k.INK, True).pack(anchor="w", padx=16, pady=(15, 5))
+    notes = ctk.CTkTextbox(win, fg_color=k.FIELD, text_color=k.INK, font=k.font(), wrap="word")
+    notes.insert("1.0", repair.get("technical_notes") or "")
+
+    def values():
+        return [field.get().strip() for field in fields] + [notes.get("1.0", "end-1c")]
+
+    initial = values()
+    win.before_close = lambda: (
+        values() == initial
+        or messagebox.askyesno("Alterações por guardar", "Descartar alterações aos prazos e notas?", default="no")
+    )
 
     def save():
+        a, b, text = values()
         try:
-            values = [
-                date.fromisoformat(e.get().strip()).isoformat() if e.get().strip() else None for e in fields.values()
-            ]
+            due, warranty = [datetime.strptime(raw, "%d/%m/%Y").date().isoformat() if raw else None for raw in (a, b)]
         except ValueError:
-            messagebox.showwarning("Data inválida", "Use AAAA-MM-DD.", parent=win)
-            return
-        with db.get_connection() as conn:
-            conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (*values, rid))
-            conn.commit()
-        repair.update(zip(fields, values))
+            return messagebox.showwarning("Data inválida", "Use DD/MM/AAAA ou deixe o campo vazio.")
+        try:
+            save_details(app.db_manager, repair, text, due, warranty)
+        except Exception as error:
+            return messagebox.showerror("Prazos e notas", str(error))
         win.destroy()
         page.refresh_data()
 
-    ctk.CTkButton(win, text="Guardar datas", command=save).pack(pady=8)
+    k.button(win, "Guardar alterações", save, "main", "check").pack(side="bottom", pady=14, padx=16, anchor="e")
+    notes.pack(fill="both", expand=True, padx=16)
+    return win
 
 
 def inventory(page, initial=None):
@@ -120,7 +138,9 @@ def inventory(page, initial=None):
             field.delete(0, "end")
         previous.configure(state="normal" if offset else "disabled")
         following.configure(state="normal" if len(rows) > size else "disabled")
-        status.configure(text=f"Componentes {offset + 1} – {offset + min(len(rows), size)}" if rows else "Sem resultados")
+        status.configure(
+            text=f"Componentes {offset + 1} – {offset + min(len(rows), size)}" if rows else "Sem resultados"
+        )
         for part in rows[:size]:
             table.insert(
                 "",

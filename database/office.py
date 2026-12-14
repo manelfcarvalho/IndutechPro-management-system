@@ -62,7 +62,7 @@ SOURCES = {
         "r.name COLLATE NOCASE,r.id",
         "name code qty price supplier location preco_compra",
     ),
-    "client_list": ("clients r", "r.*", "r.name r.phone r.nif r.address", "r.id DESC", "name phone nif id"),
+    "client_list": ("clients r", "r.*", "r.name r.phone r.nif r.address", "r.id DESC", "name phone nif id address"),
 }
 
 

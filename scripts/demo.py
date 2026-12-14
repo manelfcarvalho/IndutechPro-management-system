@@ -34,7 +34,7 @@ def seed(db):
             payment_status="Pago" if i % 3 == 0 else "Pendente",
             repair_status=("Entregue", "Em Análise", "Aguardar Componentes", "Pronto a Entregar")[i % 4],
             problem_summary=("Fonte de alimentação", "Placa de controlo")[i % 2],
-            device_imei=f"EXEMPLO-{i:03}",
+            device_imei=f"EXEMPLO-{0 if i in (8, 20) else i:03}",
             due_date=str(date.today() + timedelta(days=i % 8 - 2)),
             warranty_until=str(date.today() + timedelta(days=90)),
         )
@@ -43,6 +43,8 @@ def seed(db):
                 "UPDATE repairs SET date=?, paid_at=CASE WHEN payment_status='Pago' THEN ? END WHERE id=?",
                 (str(date.today() - timedelta(days=i)), str(date.today() - timedelta(days=i // 2)), rid),
             )
+            if i == 8:
+                conn.execute("UPDATE repairs SET technical_notes=? WHERE id=?", ("Substituição do fusível. Teste em carga concluído.", rid))
             conn.commit()
 
 

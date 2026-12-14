@@ -19,6 +19,7 @@ from ui.pages.stock_page import StockPage
 from ui.utils import resource_path, run_db_operation
 from ui.pages.backups import Backups
 from ui.settings import show_settings
+from ui.panel import Panel, Scroll
 from database import recovery
 from version import VERSION
 
@@ -60,7 +61,13 @@ class IndutechproApp:
         self.header()
         self.container = k.frame(self.root, k.BG)
         self.container.grid(row=1, column=1, sticky="nsew", padx=22, pady=(19, 20))
+        self.panel = None
+        self.container.bind("<Configure>", lambda e: self.panel and self.panel.arrange(), add="+")
+        self.root.bind("<Escape>", lambda e: self.close_panel(), add="+")
         self.root.after_idle(self.start)
+
+    def close_panel(self):
+        return self.panel is None or self.panel.dismiss()
 
     def start(self):
         try:
@@ -137,6 +144,8 @@ class IndutechproApp:
     def show_page(self, key, *, refresh=True):
         if self.restoring or not hasattr(self, "db_manager"):
             return
+        if not self.close_panel():
+            return
         existing = key in self.pages
         target = self.page(key)
         previous = self.current_page_name
@@ -159,11 +168,14 @@ class IndutechproApp:
         return target
 
     def browse(self, key, mode="", payment="", term=""):
-        self.show_page(key, refresh=False).reset(mode, payment, term)
+        page = self.show_page(key, refresh=False)
+        if page:
+            page.reset(mode, payment, term)
 
     def open_result(self, key, row):
         page = self.show_page(key)
-        page.open_record(row)
+        if page:
+            page.open_record(row)
 
     def new_for(self, client):
         page = self.page("service")
@@ -171,11 +183,14 @@ class IndutechproApp:
             "Alterar cliente", "Substituir o cliente do rascunho e conservar os restantes dados?"
         ):
             return
-        self.show_page("service")
+        if not self.show_page("service"):
+            return
         page.select_client(client)
         page.problem_summary_entry.focus_set()
 
     def focus_filter(self):
+        if not self.close_panel():
+            return
         entry = getattr(self.pages[self.current_page_name], "search_entry", None)
         if entry:
             entry.focus_set()
@@ -185,22 +200,14 @@ class IndutechproApp:
     def search(self):
         if not hasattr(self, "db_manager") or self.restoring:
             return
-        if getattr(self, "finder", None) and self.finder.winfo_exists():
-            self.finder.focus_force()
+        if not self.close_panel():
             return
-        popup = self.finder = c.CTkToplevel(self.root)
-        popup.transient(self.root)
-        popup.title("Pesquisa global")
-        popup.configure(fg_color=k.BG)
-        popup.geometry(
-            f"570x465+{max(0, self.root.winfo_rootx() + (self.root.winfo_width() - 570) // 2)}+{max(0, self.root.winfo_rooty() + 65)}"
-        )
+        popup = Panel(self, "Pesquisa global", 550)
         field = k.field(popup, "Nome, telefone, referência, equipamento ou #obra")
         field.pack(fill="x", padx=17, pady=15)
-        result = k.frame(popup)
+        result = Scroll(popup, fg_color=k.PANEL)
         result.pack(fill="both", expand=True, padx=16)
-        popup.bind("<Escape>", lambda e: popup.destroy())
-        popup.after(120, field.focus_set)
+        popup.after_idle(field.focus_set)
         first = []
         generation = 0
 
@@ -291,6 +298,8 @@ class IndutechproApp:
 
     def on_closing(self):
         if self.restoring or getattr(self.pages.get("service"), "saving", False):
+            return
+        if not self.close_panel():
             return
         if self.backing_up:
             self.root.after(500, self.on_closing)
