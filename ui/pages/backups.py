@@ -140,7 +140,8 @@ class Backups(c.CTkScrollableFrame):
                 self.remove.pack(side="right", padx=5)
             if self.folder:
                 dest = "Pasta temporária de demonstração" if self.app.testing else str(self.folder)
-                summary = f"{len(external)} cópias  ·  {size(sum(r[2] for r in external))}"
+                count = "1 cópia" if len(external) == 1 else f"{len(external)} cópias"
+                summary = f"{count}  ·  {size(sum(r[2] for r in external))}"
                 text = f"{dest}\n{summary}"
             elif self.app.testing:
                 text = "Experimente com uma segunda pasta temporária. Ambas são apagadas ao fechar."
@@ -150,7 +151,9 @@ class Backups(c.CTkScrollableFrame):
                 )
             self.location.configure(text=text)
             self.choose.configure(
-                text=("Simular pasta" if self.app.testing else "Escolher pasta") if not self.folder else "Alterar pasta"
+                text=("Simular pasta" if self.app.testing else "Escolher pasta")
+                if not self.folder
+                else ("Nova simulação" if self.app.testing else "Alterar pasta")
             )
             self.draw(0)
 
@@ -165,7 +168,7 @@ class Backups(c.CTkScrollableFrame):
         for ts, kind, n, path in self.records[index : index + 6]:
             row = k.frame(self.table)
             row.pack(fill="x", padx=12, pady=4)
-            k.label(row, stamp(ts), 13, width=158).pack(side="left")
+            k.label(row, datetime.fromtimestamp(ts).strftime("%d/%m/%Y · %H:%M:%S"), 13, width=180).pack(side="left")
             k.label(row, kind, 13, k.GREEN if kind == "Secundária" else k.INK, True, width=100).pack(side="left")
             k.label(row, size(n), 12, k.MUTED).pack(side="left")
             k.button(row, "Restaurar", lambda p=path: self.restore_backup(p), "quiet").pack(side="right")
