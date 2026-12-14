@@ -25,7 +25,7 @@ def sale_price(cost, margin):
 def values(fields, original=None):
     data = {key: fields[key].strip() for key in ("code", "name", "family", "supplier", "supplier_ref", "location")}
     if not data["code"] or not data["name"]:
-        raise ValueError("Preencha o código e o nome da peça.")
+        raise ValueError("Preencha o código e o nome do componente.")
     data["qty"] = units(fields["qty"], "Stock")
     data["minimum"] = units(fields["minimum"], "Stock mínimo")
     data["preco_compra"] = quantity(fields["preco_compra"], "Compra")
@@ -58,7 +58,7 @@ def save(db, fields, original=None, pdf=None):
             if original:
                 key = original["id"]
                 if db.get_component_by_id(key) != original:
-                    raise ValueError("A peça ou o stock mudou entretanto. Reabra a ficha para confirmar os valores.")
+                    raise ValueError("O componente ou o stock mudou entretanto. Reabra a ficha para confirmar os valores.")
                 columns = ", ".join(f"{key}=?" for key in data)
                 conn.execute(f"UPDATE components SET {columns} WHERE id=?", (*data.values(), key))
             else:
@@ -73,7 +73,7 @@ def save(db, fields, original=None, pdf=None):
         if copied:
             copied.unlink(missing_ok=True)
         if isinstance(exc, sqlite3.IntegrityError) and "components.code" in str(exc):
-            raise ValueError("Já existe uma peça com esse código.") from exc
+            raise ValueError("Já existe um componente com esse código.") from exc
         raise
 
 

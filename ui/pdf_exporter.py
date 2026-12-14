@@ -229,7 +229,7 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
         rows = [
             [
                 para(label, 8, "#FFFFFF", True, i > 1)
-                for i, label in enumerate(["CÓDIGO", "PEÇAS E SERVIÇOS", "QTD.", "UNITÁRIO", "LÍQUIDO"])
+                for i, label in enumerate(["CÓDIGO", "COMPONENTES E SERVIÇOS", "QTD.", "UNITÁRIO", "LÍQUIDO"])
             ]
         ]
         for item in items:

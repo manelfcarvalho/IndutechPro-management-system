@@ -95,7 +95,7 @@ def main():
                 if editor is None:
                     app.root.after(70, check_stock)
                     return
-                capture("normal", "editar-peca", editor)
+                capture("normal", "editar-componente", editor)
                 assert editor.apply_margin.cget("state") == "normal"
                 original_cost = editor.entries["preco_compra"].get()
                 editor.entries["preco_compra"].delete(0, "end")
@@ -120,6 +120,24 @@ def main():
 
                 client = client_history(app.pages["client_list"], db.get_client_by_id(1))
 
+                def check_menu():
+                    import customtkinter as c
+
+                    def descendants(widget):
+                        for child in widget.winfo_children():
+                            yield child
+                            yield from descendants(child)
+
+                    menu = next(w for w in descendants(client) if isinstance(w, c.CTkOptionMenu))
+                    normal = menu.cget("fg_color")
+                    for surface in (menu._canvas, menu._text_label):
+                        surface.event_generate("<Enter>")
+                        assert menu.cget("fg_color") == menu.cget("button_color") != normal
+                        surface.event_generate("<Leave>")
+                        assert menu.cget("fg_color") == menu.cget("button_color") == normal
+                    menu._text_label.event_generate("<Enter>")
+                    app.root.after(100, show_tabs)
+
                 def show_tabs():
                     capture("normal", "cliente", client)
                     client.destroy()
@@ -143,7 +161,7 @@ def main():
 
                     app.root.after(500, save_settings)
 
-                app.root.after(450, show_tabs)
+                app.root.after(350, check_menu)
 
             app.pages["clients"].open_edit_repair_window(33)
             app.root.after(450, check_editors)
@@ -168,7 +186,7 @@ def main():
                 service.select_client(db.get_client_by_id(1))
                 service.problem_summary_entry.insert(0, "Equipamento")
                 service.description_text.insert("1.0", "Demonstração")
-                service.select_tab("Peças")
+                service.select_tab("Componentes")
                 part = db.get_component_by_id(1)
                 service.components_cache[1] = part
                 service.adjust(part, 1)
@@ -181,6 +199,10 @@ def main():
             size, name = case
             app.root.geometry(size)
             page = app.show_page(name)
+            if name == "service":
+                page.select_tab("Componentes")
+                app.root.after(340, lambda: capture(size, "componentes"))
+                app.root.after(385, lambda: page.select_tab("Identificação"))
             if name == "archive":
                 if size == "860x560":
                     page.pick()

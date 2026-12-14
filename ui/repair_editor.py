@@ -157,7 +157,7 @@ class RepairEditor(ServicePage):
                 not self.parts and (self.original["used_parts"] or "").strip() not in ("", "Nenhum")
             ):
                 return messagebox.showwarning(
-                    "Peças em falta",
+                    "Componentes em falta",
                     "Existem referências antigas por identificar. Pode corrigir a descrição sem alterar os custos.",
                     parent=self.win,
                 )

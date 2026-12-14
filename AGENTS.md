@@ -1,6 +1,6 @@
 # IndutechPro
 
-Aplicação desktop de gestão de empresa em Python 3.11+, CustomTkinter e SQLite. Usar português de Portugal nos textos visíveis. Usar «empresa» para designar a organização em toda a interface, documentação e exemplos. O Windows x64 é o alvo de distribuição.
+Aplicação desktop de gestão de empresa em Python 3.11+, CustomTkinter e SQLite. Usar português de Portugal nos textos visíveis. Usar «empresa» para designar a organização em toda a interface, documentação e exemplos. Usar «componente» e «componentes» para os artigos de stock. O Windows x64 é o alvo de distribuição.
 
 ## Antes de editar
 - Ler README.md, docs/OPERATIONS.md e as instruções locais aplicáveis. Verificar git status e preservar alterações alheias.

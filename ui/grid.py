@@ -43,7 +43,7 @@ COLUMNS = {
 }
 SWATCHES = {
     "Em Análise": (k.BLUE, "#223246"),
-    "Aguardar Peças": (k.GOLD, "#392F23"),
+    "Aguardar Componentes": (k.GOLD, "#392F23"),
     "Pronto a Entregar": (k.GREEN, "#1C382F"),
     "Entregue": (k.MUTED, "#2B3038"),
     "Pago": (k.GREEN, "#1C382F"),
@@ -184,9 +184,11 @@ class Grid(c.CTkFrame):
     def badge(self, x, y, value, w, kind):
         fg, bg = SWATCHES.get(kind, (k.MUTED, k.SOFT))
         s = self.scale
-        name = {"Pronto a Entregar": "Pronta", "Aguardar Peças": "Aguarda peças"}.get(value, value)
+        name = {"Pronto a Entregar": "Pronta", "Aguardar Componentes": "Aguarda componentes"}.get(value, value)
         if self.fonts[3].measure(name) > (w - 28) * s:
-            name = {"Aguarda peças": "Peças", "Em Análise": "Análise"}.get(name, name)
+            name = {"Aguarda componentes": "Componentes", "Em Análise": "Análise"}.get(name, name)
+            if name == "Componentes" and self.fonts[3].measure(name) > (w - 28) * s:
+                name = "Aguarda"
         width = min(w - 6, 29 + self.fonts[3].measure(name) / s)
         self.body.create_line((x + 11) * s, y, (x + width - 11) * s, y, fill=bg, width=round(23 * s), capstyle="round")
         self.body.create_oval((x + 8) * s, y - 2.5 * s, (x + 13) * s, y + 2.5 * s, fill=fg, outline="")

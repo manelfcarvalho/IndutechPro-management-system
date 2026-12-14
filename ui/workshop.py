@@ -120,7 +120,7 @@ def inventory(page, initial=None):
             field.delete(0, "end")
         previous.configure(state="normal" if offset else "disabled")
         following.configure(state="normal" if len(rows) > size else "disabled")
-        status.configure(text=f"Peças {offset + 1} – {offset + min(len(rows), size)}" if rows else "Sem resultados")
+        status.configure(text=f"Componentes {offset + 1} – {offset + min(len(rows), size)}" if rows else "Sem resultados")
         for part in rows[:size]:
             table.insert(
                 "",

@@ -35,7 +35,7 @@ def freeze(db, conn, repair_id, expected_vat=None):
     for ref, qty in db._parse_used_parts(row["used_parts"] or ""):
         part = db.get_component_by_id(ref) if isinstance(ref, int) else db.get_component_by_code(ref)
         if not part:
-            raise ValueError(f"Peça desconhecida: {ref}")
+            raise ValueError(f"Componente desconhecido: {ref}")
         parts.append(
             dict(
                 id=part["id"],

@@ -32,7 +32,7 @@ def seed(db):
             [(part, 1)],
             hours_worked=(i % 5) / 2,
             payment_status="Pago" if i % 3 == 0 else "Pendente",
-            repair_status=("Entregue", "Em Análise", "Aguardar Peças", "Pronto a Entregar")[i % 4],
+            repair_status=("Entregue", "Em Análise", "Aguardar Componentes", "Pronto a Entregar")[i % 4],
             problem_summary=("Fonte de alimentação", "Placa de controlo")[i % 2],
             device_imei=f"EXEMPLO-{i:03}",
             due_date=str(date.today() + timedelta(days=i % 8 - 2)),

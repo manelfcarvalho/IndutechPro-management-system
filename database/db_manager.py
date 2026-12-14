@@ -6,6 +6,7 @@ Gerencia conexões, tabelas e operações CRUD com pool de conexões
 import sqlite3
 import os
 from database import pricing, recovery
+from database.office import stage_values
 import threading
 import re
 import sys
@@ -67,7 +68,7 @@ REPAIRS_MAP = {
     'date': 'Data',
     'client': 'Cliente',
     'description': 'Descrição',
-    'used_parts': 'Peças Utilizadas',
+    'used_parts': 'Componentes Utilizados',
     'total': 'Total s/ IVA',
     'payment_status': 'Estado Pagamento',
     'hours_worked': 'Horas Trabalho',
@@ -1116,11 +1117,11 @@ class DatabaseManager(ClientOperationsMixin):
                 if not isinstance(ref, int):
                     part = self.get_component_by_code(ref)
                     if not part:
-                        raise ValueError(f"Peça desconhecida: {ref}")
+                        raise ValueError(f"Componente desconhecido: {ref}")
                     ref = part["id"]
                 listed[ref] = listed.get(ref, 0) + qty
             if listed != consumed_by_component:
-                raise ValueError("As peças da obra não coincidem com o movimento de stock.")
+                raise ValueError("Os componentes da obra não coincidem com o movimento de stock.")
             if not conn.in_transaction:
                 conn.execute("BEGIN IMMEDIATE")
             start_movement = conn.execute("SELECT coalesce(max(id),0) FROM movements").fetchone()[0]
@@ -1153,7 +1154,7 @@ class DatabaseManager(ClientOperationsMixin):
             conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Obra #{repair_id}", start_movement))
             net = pricing.freeze(self, conn, repair_id, expected_vat)
             if clear_draft and net != pricing.money(total):
-                raise ValueError("Os preços mudaram. Atualize as peças antes de guardar.")
+                raise ValueError("Os preços mudaram. Atualize os componentes antes de guardar.")
             if clear_draft:
                 conn.execute("DELETE FROM settings WHERE key='draft'")
             conn.commit()
@@ -1212,7 +1213,7 @@ class DatabaseManager(ClientOperationsMixin):
         
         Args:
             repair_id: ID da reparação
-            new_status: Novo estado ("Em Análise", "Aguardar Peças", "Pronto a Entregar")
+            new_status: Novo estado ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
         
         Returns:
             True se sucesso
@@ -1262,7 +1263,7 @@ class DatabaseManager(ClientOperationsMixin):
                         return []
                     parts = self.repair_parts(text)
                     if not parts or any(part is None for _, _, part in parts):
-                        raise ValueError("Há peças da obra que já não constam do stock.")
+                        raise ValueError("Há componentes da obra que já não constam do stock.")
                     return [(part["id"], n) for ref, n, part in parts]
 
                 old_components_normalized = new_components_normalized = []
@@ -1446,7 +1447,7 @@ class DatabaseManager(ClientOperationsMixin):
         
         Args:
             payment_filter: Filtro opcional por status de pagamento ("Pago" ou "Pendente")
-            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Peças", "Pronto a Entregar")
+            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
             date_start: Data início (YYYY-MM-DD) para filtrar por intervalo (opcional)
             date_end: Data fim (YYYY-MM-DD) para filtrar por intervalo (opcional)
             limit: Limite máximo de linhas a devolver (padrão: 50)
@@ -1467,8 +1468,9 @@ class DatabaseManager(ClientOperationsMixin):
                 params.append(payment_filter)
             
             if status_filter and status_filter != "All":
-                conditions.append("repair_status = ?")
-                params.append(status_filter)
+                values = stage_values(status_filter)
+                conditions.append("repair_status IN (" + ",".join("?" for _ in values) + ")")
+                params.extend(values)
             
             # Filtro por datas (comparar apenas YYYY-MM-DD; a coluna date pode ter hora)
             if date_start:
@@ -1508,7 +1510,7 @@ class DatabaseManager(ClientOperationsMixin):
         Args:
             search_term: Termo de pesquisa
             payment_filter: Filtro opcional por status de pagamento ("Pago" ou "Pendente")
-            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Peças", "Pronto a Entregar")
+            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
             date_start: Data início (YYYY-MM-DD) para filtrar por intervalo (opcional)
             date_end: Data fim (YYYY-MM-DD) para filtrar por intervalo (opcional)
             limit: Limite máximo de linhas a devolver (padrão: 50)
@@ -1549,8 +1551,9 @@ class DatabaseManager(ClientOperationsMixin):
                 params.append(payment_filter)
             
             if status_filter and status_filter != "All":
-                query += " AND r.repair_status = ?"
-                params.append(status_filter)
+                values = stage_values(status_filter)
+                query += " AND r.repair_status IN (" + ",".join("?" for _ in values) + ")"
+                params.extend(values)
             
             if date_start:
                 query += " AND substr(r.date, 1, 10) >= ?"
@@ -1673,6 +1676,8 @@ class DatabaseManager(ClientOperationsMixin):
         """
         # Inverter o mapeamento: {'ID': 'id', 'Nome': 'name', ...}
         inv_map = {v: k for k, v in mapping_dict.items()}
+        if mapping_dict is REPAIRS_MAP:
+            inv_map.update({"Peças Utilizadas": "used_parts", "Pecas Utilizadas": "used_parts"})
         db_data = {}
         
         for excel_header, value in row.items():

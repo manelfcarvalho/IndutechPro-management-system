@@ -39,7 +39,7 @@ class Finance(c.CTkFrame):
             self, height=round(218 * self._get_widget_scaling()), width=2, bg=k.PANEL, highlightthickness=0
         )
         self.canvas.pack(fill="x", padx=12, pady=6)
-        k.label(self, "Sem IVA   ·   Margem estimada = recebimentos menos custo das peças.", 12, k.MUTED).pack(
+        k.label(self, "Sem IVA   ·   Margem estimada = recebimentos menos custo dos componentes.", 12, k.MUTED).pack(
             anchor="w", padx=17, pady=(0, 14)
         )
         self.canvas.bind("<Configure>", self.draw)

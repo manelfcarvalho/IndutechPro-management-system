@@ -187,7 +187,7 @@ def button(parent, text, command, role="normal", symbol=None, width=0, **kw):
 
 
 def menu(parent, items, command, width=140):
-    return c.CTkOptionMenu(
+    control = c.CTkOptionMenu(
         parent,
         values=items,
         command=command,
@@ -195,7 +195,8 @@ def menu(parent, items, command, width=140):
         height=35,
         fg_color=SOFT,
         button_color=SOFT,
-        button_hover_color=HOVER,
+        hover=False,
+        button_hover_color="#563526",
         dropdown_fg_color=PANEL,
         dropdown_hover_color=HOVER,
         font=font(),
@@ -203,6 +204,19 @@ def menu(parent, items, command, width=140):
         dynamic_resizing=False,
         corner_radius=8,
     )
+
+    # The stock hover paints just the arrow. Keep both surfaces in sync.
+    def highlight(event):
+        if control.cget("state") == "normal" and control.cget("values"):
+            color = control.cget("button_hover_color")
+            control.configure(fg_color=color, button_color=color)
+
+    def reset(event):
+        control.configure(fg_color=SOFT, button_color=SOFT)
+
+    control.bind("<Enter>", highlight, add="+")
+    control.bind("<Leave>", reset, add="+")
+    return control
 
 
 def heading(parent, title, subtitle):

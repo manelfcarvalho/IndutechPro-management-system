@@ -19,7 +19,7 @@ def open_editor(page, component_id=None):
     def load():
         row = db.get_component_by_id(component_id) if component_id else None
         if component_id and not row:
-            raise ValueError("Esta peça já não existe.")
+            raise ValueError("Este componente já não existe.")
         return row, db.get_setting("default_margin", "30")
 
     def ready(data, error):
@@ -43,10 +43,10 @@ class StockEditor(c.CTkToplevel):
         self.minsize(690, 475)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self.bind("<Escape>", lambda event: self.cancel())
-        self.title("Editar peça" if row else "Nova peça")
+        self.title("Editar componente" if row else "Novo componente")
         footer = k.frame(self)
         footer.pack(side="bottom", fill="x", padx=20, pady=(10, 16))
-        self.save_button = k.button(footer, "Guardar alterações" if row else "Criar peça", self.submit, "main", "check")
+        self.save_button = k.button(footer, "Guardar alterações" if row else "Criar componente", self.submit, "main", "check")
         self.save_button.pack(side="right")
         k.button(footer, "Cancelar", self.cancel, "quiet").pack(side="right", padx=8)
         self.balance = k.label(footer, "", 13, k.GREEN, True)
@@ -69,7 +69,7 @@ class StockEditor(c.CTkToplevel):
         left = panel(0, "Identificação")
         right = panel(1, "Preços e existências")
         self.fields(left, ("code", "Código *"), ("family", "Família"))
-        self.fields(left, ("name", "Nome da peça *"))
+        self.fields(left, ("name", "Nome do componente *"))
         self.fields(left, ("supplier", "Fornecedor"), ("supplier_ref", "Ref. do fornecedor"))
         self.fields(left, ("location", "Localização"))
         self.fields(right, ("preco_compra", "Compra · €"), ("margin", "Margem · %"))
@@ -153,7 +153,7 @@ class StockEditor(c.CTkToplevel):
                 )
                 return
             self.hint.configure(
-                text=f"Venda sugerida   {k.money(suggested)}\nA margem é uma simulação para esta peça.",
+                text=f"Venda sugerida   {k.money(suggested)}\nA margem é uma simulação para este componente.",
                 text_color=k.MUTED,
             )
         except (ValueError, ArithmeticError):
@@ -194,7 +194,7 @@ class StockEditor(c.CTkToplevel):
             stock_form.sale_price(fields["preco_compra"], fields["margin"])
             data = stock_form.values(fields, self.original)
         except (ValueError, ArithmeticError) as exc:
-            return messagebox.showwarning("Verificar peça", str(exc), parent=self)
+            return messagebox.showwarning("Verificar componente", str(exc), parent=self)
         if self.original and self.original["qty"] != data["qty"]:
             if not messagebox.askyesno(
                 "Corrigir stock",
@@ -210,7 +210,7 @@ class StockEditor(c.CTkToplevel):
             self.saving = False
             if error:
                 self.save_button.configure(state="normal")
-                messagebox.showerror("Guardar peça", str(error), parent=self)
+                messagebox.showerror("Guardar componente", str(error), parent=self)
                 return
             self.destroy()
             self.page.refresh_data(force=True)
@@ -233,12 +233,12 @@ def margin_settings(page):
     entry.pack(anchor="w", padx=20, pady=10)
     entry.insert(0, str(db.get_setting("default_margin", "30")).replace(".", ","))
     bulk = c.CTkSwitch(
-        body, text="Recalcular preços das peças existentes", font=k.font(13, True), progress_color=k.ORANGE
+        body, text="Recalcular preços dos componentes existentes", font=k.font(13, True), progress_color=k.ORANGE
     )
     bulk.pack(anchor="w", padx=20, pady=(4, 6))
     k.label(
         body,
-        "Por defeito, só muda a sugestão para novas peças.\nA atualização ignora peças sem custo de compra.",
+        "Por defeito, só muda a sugestão para novos componentes.\nA atualização ignora componentes sem custo de compra.",
         12,
         k.MUTED,
         justify="left",

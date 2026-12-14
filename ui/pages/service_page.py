@@ -77,7 +77,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         "horas_teste",
     )
     labor_types = {"Mão de Obra 1": "labor1", "Mão de Obra 2": "labor2", "Placas": "placas"}
-    tabs = ("Identificação", "Peças", "Custos")
+    tabs = ("Identificação", "Componentes", "Custos")
 
     def __init__(self, parent, app):
         super().__init__(parent, fg_color=k.BG, corner_radius=0)
@@ -142,7 +142,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.total_value_label.pack(side="bottom", anchor="w", padx=15, pady=(0, 5))
         k.label(self.summary, "Total com IVA", 12, k.MUTED).pack(side="bottom", anchor="w", padx=15)
         self.costs = []
-        for i, name in enumerate(("Peças", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")):
+        for i, name in enumerate(("Componentes", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")):
             if i == 5:
                 k.frame(self.summary, k.EDGE, height=1).pack(fill="x", padx=15, pady=4)
             row = k.frame(self.summary)
@@ -205,13 +205,13 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.description_text.pack(fill="x", padx=11, pady=(0, 14))
 
     def build_parts(self, body):
-        self.section(body, "Adicionar peças")
-        self.search_entry = k.field(body, "Procurar código ou nome da peça")
+        self.section(body, "Adicionar componentes")
+        self.search_entry = k.field(body, "Procurar código ou nome do componente")
         self.search_entry.pack(fill="x", padx=11, pady=5)
         self.search_entry.bind("<KeyRelease>", lambda e: self.lookup("stock", e))
         self.results = k.frame(body, height=1)
         self.results.pack(fill="x", padx=9)
-        self.section(body, "Peças desta obra")
+        self.section(body, "Componentes desta obra")
         self.selected_list_container = k.frame(body)
         self.selected_list_container.pack(fill="x", padx=8)
         self.refresh_selected_list()
@@ -246,9 +246,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             frame.pack_forget()
         self.forms[name].pack(fill="both", expand=True, padx=(6, 1), pady=(0, 10))
         self.next_step.configure(
-            text={"Identificação": "Escolher peças", "Peças": "Rever custos", "Custos": "Rever dados"}[name]
+            text={"Identificação": "Escolher componentes", "Componentes": "Rever custos", "Custos": "Rever dados"}[name]
         )
-        if name == "Peças":
+        if name == "Componentes":
             self.lookup("stock")
 
     def advance(self):
@@ -320,7 +320,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         key = item["id"]
         n = parts.get(key, 0) + delta
         if n > self.available(item) and delta > 0:
-            if messagebox.askyesno("Stock insuficiente", "Registar uma entrada desta peça?"):
+            if messagebox.askyesno("Stock insuficiente", "Registar uma entrada deste componente?"):
                 self.open_quick_stock_entry(item)
             return
         if n > 0:
@@ -336,9 +336,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         for child in holder.winfo_children():
             child.destroy()
         if not self.selected_components:
-            k.label(holder, "Sem peças adicionadas", 13, k.MUTED).pack(anchor="w", padx=5, pady=6)
+            k.label(holder, "Sem componentes adicionados", 13, k.MUTED).pack(anchor="w", padx=5, pady=6)
         for key, n in self.selected_components:
-            part = self.components_cache.get(key, dict(id=key, qty=0, name="Peça indisponível", price=0))
+            part = self.components_cache.get(key, dict(id=key, qty=0, name="Componente indisponível", price=0))
             row = k.frame(holder)
             row.pack(fill="x", pady=3)
             k.button(row, "+", lambda p=part: self.adjust(p, 1), width=34).pack(side="right")
@@ -386,7 +386,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         for key, n in self.selected_components:
             part = self.components_cache.get(key)
             if not part or self.available(part) < n:
-                raise ValueError("Verifique as quantidades no separador Peças.")
+                raise ValueError("Verifique as quantidades no separador Componentes.")
             parts.append((n, part["price"]))
         amounts = estimate(parts, labor, hours, elec, weight, tests, self.rates, self.rules, vat=self.vat)
         return amounts, dict(
@@ -418,7 +418,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         )
         self.refresh_selected_list()
         self.update_total()
-        if self.steps.get() == "Peças":
+        if self.steps.get() == "Componentes":
             self.lookup("stock")
 
     def clear(self, confirm=True):
@@ -465,11 +465,13 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         try:
             amounts, params = self.values()
         except (ValueError, ArithmeticError) as exc:
-            self.select_tab("Peças" if "Peças" in str(exc) else "Custos")
+            self.select_tab("Componentes" if "Componentes" in str(exc) else "Custos")
             messagebox.showwarning("Revise o orçamento", str(exc))
             return
         parts = list(self.selected_components)
-        prompt = f"{data['client_name']} · {data['problem_summary']}\n{sum(n for _, n in parts)} peças · {k.money(amounts[-1])} com IVA\n\nRegistar esta reparação?"
+        units = sum(n for _, n in parts)
+        component_count = "1 componente" if units == 1 else f"{units} componentes"
+        prompt = f"{data['client_name']} · {data['problem_summary']}\n{component_count} · {k.money(amounts[-1])} com IVA\n\nRegistar esta reparação?"
         if not messagebox.askyesno("Confirmar obra", prompt):
             return
         params.update(

@@ -7,7 +7,22 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 OVERDUE = "r.due_date<>'' AND r.due_date<date('now','localtime') AND r.repair_status NOT IN ('Entregue','Concluído')"
-STAGES = ("Em Análise", "Aguardar Peças", "Pronto a Entregar", "Entregue")
+STAGES = ("Em Análise", "Aguardar Componentes", "Pronto a Entregar", "Entregue")
+
+
+# Previous installations stored the displayed label as the workflow state.
+WAITING = (STAGES[1], "Aguardar Peças", "Aguardar Pecas")
+
+
+def stage_values(stage):
+    return WAITING if stage in WAITING else (stage,)
+
+
+def display_row(row):
+    data = dict(row)
+    if data.get("repair_status") in WAITING:
+        data["repair_status"] = STAGES[1]
+    return data
 
 
 def normalize(value):
@@ -72,8 +87,9 @@ def read(db, q, *, suggestions=False):
         elif q.mode == "Em curso":
             where.append("r.repair_status NOT IN ('Entregue','Concluído','Pronto a Entregar')")
         elif q.mode:
-            where.append("r.repair_status=?")
-            args.append(q.mode)
+            values = stage_values(q.mode)
+            where.append("r.repair_status IN (" + ",".join("?" for _ in values) + ")")
+            args.extend(values)
         if q.payment:
             where.append("r.payment_status=?")
             args.append(q.payment)
@@ -104,7 +120,7 @@ def read(db, q, *, suggestions=False):
                 rows = conn.execute(
                     f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ?", (*args, q.size)
                 ).fetchall()
-                return [dict(row) for row in rows], len(rows), 0
+                return [display_row(row) for row in rows], len(rows), 0
             if words:
                 # A compact 8-byte ID per hit avoids scanning the same text twice.
                 ids = array(
@@ -124,7 +140,7 @@ def read(db, q, *, suggestions=False):
                 f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ? OFFSET ?",
                 (*args, q.size, 0 if words else offset),
             ).fetchall()
-            return [dict(row) for row in rows], total, offset
+            return [display_row(row) for row in rows], total, offset
         finally:
             if words:
                 conn.create_function("matches", -1, None)
@@ -135,6 +151,9 @@ def overview(db, days):
     start = today - timedelta(days=days - 1)
     with db.get_connection() as conn:
         stages = dict(conn.execute("SELECT repair_status,count(*) FROM repairs GROUP BY repair_status"))
+        for label in WAITING[1:]:
+            if label in stages:
+                stages[STAGES[1]] = stages.get(STAGES[1], 0) + stages.pop(label)
         overdue = conn.execute(f"SELECT count(*) FROM repairs r WHERE {OVERDUE}").fetchone()[0]
         low = conn.execute("SELECT count(*) FROM components WHERE qty<minimum").fetchone()[0]
         unpaid = conn.execute("SELECT coalesce(sum(total),0) FROM repairs WHERE payment_status='Pendente'").fetchone()[
@@ -148,7 +167,7 @@ def overview(db, days):
             )
         )
         recent = [
-            dict(r)
+            display_row(r)
             for r in conn.execute("""SELECT r.*,c.phone FROM repairs r LEFT JOIN clients c ON c.id=r.client_id
             ORDER BY r.date DESC,r.id DESC LIMIT 8""")
         ]

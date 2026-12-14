@@ -29,7 +29,7 @@ class Listing(c.CTkFrame):
         title, subtitle = {
             "clients": ("Reparações", "Histórico, prazos e pagamentos"),
             "client_list": ("Clientes", "Contactos e histórico de obras"),
-            "stock": ("Stock", "Peças, fornecedores e movimentos"),
+            "stock": ("Stock", "Componentes, fornecedores e movimentos"),
         }[section]
         top = k.heading(self, title, subtitle)
 
@@ -39,7 +39,7 @@ class Listing(c.CTkFrame):
         if section == "clients":
             action("Nova reparação", lambda: app.show_page("service"), "main", "plus")
         elif section == "stock":
-            action("Nova peça", self.open_component_dialog, "main", "plus")
+            action("Novo componente", self.open_component_dialog, "main", "plus")
             action("Entrada", self.open_fast_restock_dialog)
         else:
             action("Novo cliente", self.open_client_dialog, "main", "plus")
@@ -51,7 +51,7 @@ class Listing(c.CTkFrame):
         filters.pack(fill="x", padx=14, pady=14)
         hint = {
             "clients": "Cliente, equipamento, série ou #obra",
-            "stock": "Código, peça ou fornecedor",
+            "stock": "Código, componente ou fornecedor",
             "client_list": "Nome, telefone ou NIF",
         }[section]
         self.search_entry = k.field(filters, hint, width=180)
@@ -62,7 +62,7 @@ class Listing(c.CTkFrame):
         if section == "clients":
             filters = k.frame(panel)
             filters.pack(fill="x", padx=14, pady=(0, 12))
-            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 175)
+            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 218)
             self.mode.pack(side="left")
             self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 145)
             self.payment.pack(side="left", padx=8)
@@ -294,7 +294,7 @@ class Listing(c.CTkFrame):
             info("Contacto", row.get("phone"))
             info("Entrega prevista", row.get("due_date"))
             info("Garantia até", row.get("warranty_until"))
-            selector = k.menu(actions, list(STAGES), lambda stage: (win.destroy(), self.status(row, stage)), 170)
+            selector = k.menu(actions, list(STAGES), lambda stage: (win.destroy(), self.status(row, stage)), 212)
             selector.set(row["repair_status"])
             selector.grid(row=0, column=0, sticky="ew", padx=3, pady=3)
             action(
@@ -311,7 +311,7 @@ class Listing(c.CTkFrame):
             info("Compra / venda", k.money(row.get("preco_compra")) + "   /   " + k.money(row["price"]))
             info("Fornecedor", row.get("supplier"))
             info("Local", row.get("location"))
-            action(0, "Editar peça e PDF", lambda: self.edit_component(row["id"]))
+            action(0, "Editar componente e PDF", lambda: self.edit_component(row["id"]))
             action(1, "Entrada de stock", lambda: self.open_fast_restock_dialog(row), "main")
             action(2, "Movimentos", lambda: workshop.inventory(self, row))
-            action(3, "Eliminar peça", lambda: self.delete_component(row["id"]), "danger")
+            action(3, "Eliminar componente", lambda: self.delete_component(row["id"]), "danger")

@@ -189,7 +189,7 @@ class HomePage(ctk.CTkFrame):
                     "color": SUCCESS,
                 },
                 {
-                    "title": "Peças utilizadas",
+                    "title": "Componentes utilizados",
                     "value": str(used_parts_qty),
                     "detail": "unidades",
                     "delta": self._delta_text(used_parts_qty, previous_parts_qty, bounds["has_previous"]),

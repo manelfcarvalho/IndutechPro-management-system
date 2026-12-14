@@ -21,7 +21,7 @@ class Workshop(unittest.TestCase):
         self.root = Path(tmp.name)
         DatabaseManager._instance = None
         self.db = DatabaseManager(str(self.root / "database" / "indutechpro.db"))
-        self.db.add_component("0007", "Peça", 10, 10)
+        self.db.add_component("0007", "Componente", 10, 10)
 
     def tearDown(self):
         self.db.close_connection()
@@ -36,6 +36,26 @@ class Workshop(unittest.TestCase):
         path = self.root / "job.pdf"
         self.assertTrue(generate_repair_pdf(self.db.get_repair_by_id(rid), str(path), self.db))
         return PdfReader(path).pages[-1].extract_text()
+
+    def test_legacy_components(self):
+        from database.db_manager import REPAIRS_MAP
+        from database.office import Query, overview, read
+        from ui.customer import history
+
+        waiting = "Aguardar Componentes"
+        for state in ("Aguardar Peças", "Aguardar Pecas", waiting):
+            rid = self.create()
+            self.db.update_repair_status(rid, state)
+        rows, total, _ = read(self.db, Query("clients", mode=waiting))
+        self.assertEqual(total, 3)
+        self.assertEqual({row["repair_status"] for row in rows}, {waiting})
+        self.assertEqual(overview(self.db, 7)["stages"][waiting], 3)
+        self.assertEqual(len(self.db.get_all_repairs(status_filter=waiting)), 3)
+        for row in history(self.db, rows[0]["client_id"], "", 0)[1]:
+            self.assertEqual(row["repair_status"], waiting)
+        for header in ("Peças Utilizadas", "Componentes Utilizados"):
+            self.assertEqual(self.db._map_row_to_db({header: "1:1"}, REPAIRS_MAP), {"used_parts": "1:1"})
+        self.assertIn("COMPONENTES E SERVIÇOS", self.pdf(rid))
 
     def test_historical_rates(self):
         rid = self.create()
