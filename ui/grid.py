@@ -242,11 +242,16 @@ class Grid(c.CTkFrame):
         for key, title, x, w in self.cols:
             arrow = (" ↓" if self.desc else " ↑") if self.order == key else ""
             active = self.order == key
-            if self.quick and key in ("repair_status", "payment_status") and not arrow:
+            if (
+                self.quick
+                and (key == "payment_status" or (key == "repair_status" and self.section == "clients"))
+                and not arrow
+            ):
                 arrow = " ▾"
             self.text(self.head, x, 17 * s, title, w - (16 if arrow else 2), k.ORANGE if active else k.MUTED, 3)
             if arrow:
-                self.text(self.head, x + w - 5, 17 * s, arrow, 16, k.ORANGE if active else k.MUTED, 3, anchor="e")
+                right = x + min(w - 6, self.measure(3, title) / s + 14)
+                self.text(self.head, right, 17 * s, arrow, 16, k.ORANGE if active else k.MUTED, 3, anchor="e")
         canvas.configure(scrollregion=(0, 0, width * s, len(self.rows) * self.rh))
         if not self.rows:
             self.text(canvas, width / 2, canvas.winfo_height() / 2, self.message, width - 20, k.MUTED, anchor="center")
@@ -263,7 +268,7 @@ class Grid(c.CTkFrame):
                     self.text(canvas, x, y, str(needed), w - 4, k.GOLD if needed else k.MUTED, 1)
                 elif key in ("payment_status", "repair_status"):
                     self.badge(x, y, value or "—", w, value)
-                elif key == "qty" and value < row["minimum"]:
+                elif key == "qty" and value < (row["minimum"] or 0):
                     self.badge(x, y, str(value) + " un.", w, "Baixo" if value else "Esgotado")
                 elif key in ("date", "paid_at"):
                     self.text(canvas, x, y, "/".join(value[:10].split("-")[::-1]) if value else "—", w - 4, k.MUTED)

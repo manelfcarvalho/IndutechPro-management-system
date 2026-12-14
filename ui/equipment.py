@@ -15,7 +15,7 @@ def show_equipment(app, serial):
     k.label(panel, serial, 21, k.INK, True, wraplength=455).pack(anchor="w", padx=18)
     summary = k.label(panel, "A consultar…", 13, k.MUTED)
     summary.pack(anchor="w", padx=18, pady=(4, 10))
-    footer = k.frame(panel)
+    footer = k.frame(panel, height=1)
     footer.pack(side="bottom", fill="x", padx=15, pady=12)
     body = Scroll(panel, fg_color=k.BG, scrollbar_button_color=k.EDGE)
     body.pack(fill="both", expand=True, padx=12)
