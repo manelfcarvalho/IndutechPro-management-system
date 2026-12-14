@@ -8,41 +8,6 @@ from ui.utils import run_db_operation
 from ui.customer import client_history as client_history
 
 
-def data_menu(page):
-    db = page.app.db_manager
-    win = window(page, "Dados e cópias", "460x320")
-
-    def backup():
-        win.destroy()
-
-        def finish(ok, error):
-            if ok:
-                messagebox.showinfo("Cópia guardada", db.last_backup)
-            else:
-                messagebox.showerror("Falha", str(error or db.backup_error))
-
-        run_db_operation(page.app.root, lambda: db.create_backup(full=True), finish)
-
-    from datetime import datetime
-    from pathlib import Path
-
-    files = (Path(db.db_path).parent.parent / "backups").glob("**/backup_loja_*.db")
-    newest = max(files, key=lambda p: p.stat().st_mtime, default=None)
-    status = datetime.fromtimestamp(newest.stat().st_mtime).strftime("%d/%m/%Y %H:%M") if newest else "sem cópias"
-    ctk.CTkLabel(win, text=f"Última cópia local · {status}").pack(pady=8)
-    for label, fn in [
-        ("Criar cópia com anexos", backup),
-        ("Exportar Excel", page.export_master_excel),
-        ("Restaurar base SQLite", lambda: (win.destroy(), page.restore_backup())),
-    ]:
-        ctk.CTkButton(win, text=label, command=fn).pack(pady=8, padx=20, fill="x")
-    ctk.CTkLabel(
-        win,
-        text="O Excel serve para consulta. O restauro usa o ficheiro .db.\nOs anexos são repostos separadamente.",
-        wraplength=410,
-    ).pack()
-
-
 def window(page, title, size="740x530"):
     win = ctk.CTkToplevel(page)
     win.title(title)

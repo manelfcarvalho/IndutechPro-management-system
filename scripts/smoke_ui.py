@@ -33,7 +33,7 @@ def main():
         cases = iter(
             (size, name)
             for size in ("860x560", "1150x760")
-            for name in ("home", "clients", "client_list", "stock", "service", "reports")
+            for name in ("home", "clients", "client_list", "stock", "service", "reports", "archive")
         )
         completed = []
 
@@ -180,7 +180,13 @@ def main():
                 return
             size, name = case
             app.root.geometry(size)
-            app.show_page(name)
+            page = app.show_page(name)
+            if name == "archive":
+                if size == "860x560":
+                    page.pick()
+                else:
+                    assert {row[1] for row in page.records} == {"Automática", "Secundária"}
+                    assert page.fields["backup_hours"].get() == "4"
             completed.append(name)
             app.root.after(420, lambda: capture(size, name))
             app.root.after(530, advance)
@@ -202,7 +208,7 @@ def main():
             db.close_connection()
         if failures:
             raise failures[0]
-        if len(completed) != 13 or app.current_page_name != "clients":
+        if len(completed) != 15 or app.current_page_name != "clients":
             raise RuntimeError("Navegação incompleta")
 
 

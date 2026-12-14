@@ -1,7 +1,7 @@
 """Desktop shell. Pages own their local state and are only created on demand."""
 
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta
 from tkinter import messagebox
 
 import customtkinter as c
@@ -17,7 +17,7 @@ from ui.pages.overview import Overview
 from ui.pages.service_page import ServicePage
 from ui.pages.stock_page import StockPage
 from ui.utils import resource_path, run_db_operation
-from ui.workshop import data_menu
+from ui.pages.backups import Backups
 from ui.settings import show_settings
 from database import recovery
 from version import VERSION
@@ -29,6 +29,7 @@ NAV = {
     "stock": ("Stock", StockPage),
     "reports": ("Relatórios", HomePage),
     "service": ("Nova reparação", ServicePage),
+    "archive": ("Cópias de segurança", Backups),
 }
 
 
@@ -95,6 +96,8 @@ class IndutechproApp:
         ).pack(anchor="w")
         k.label(side, "EMPRESA", 10, k.FAINT, True).pack(anchor="w", padx=21, pady=(0, 7))
         for key, (title, _) in NAV.items():
+            if key == "archive":
+                continue
             name = "plus" if key == "service" else key
             item = k.button(side, " " + title, lambda key=key: self.show_page(key), "quiet", name, anchor="w")
             item.configure(height=41)
@@ -103,10 +106,13 @@ class IndutechproApp:
         k.label(side, f"IndutechPro    v{VERSION}", 11, k.FAINT).pack(side="bottom", anchor="w", padx=20, pady=(13, 17))
         for title, mark, fn in [
             ("Atualizações", "update", self.update),
-            ("Dados e cópias", "archive", lambda: data_menu(self.page("reports"))),
+            (NAV["archive"][0], "archive", lambda: self.show_page("archive")),
             ("Definições", "settings", lambda: show_settings(self)),
         ]:
-            k.button(side, " " + title, fn, "quiet", mark, anchor="w").pack(side="bottom", fill="x", padx=11, pady=1)
+            item = k.button(side, " " + title, fn, "quiet", mark, anchor="w")
+            item.pack(side="bottom", fill="x", padx=11, pady=1)
+            if mark == "archive":
+                self.nav[mark] = item
 
     def header(self):
         bar = k.frame(self.root, k.BG, height=60)
@@ -148,7 +154,7 @@ class IndutechproApp:
                 text_color=color,
                 image=k.icon("plus" if name == "service" else name, color, 17),
             )
-        if refresh and (existing or key in ("clients", "client_list", "stock")):
+        if refresh and (existing or key in ("clients", "client_list", "stock", "archive")):
             target.refresh_data()
         return target
 
@@ -260,9 +266,12 @@ class IndutechproApp:
             hours = min(168, max(1, int(self.db_manager.get_setting("backup_hours", "4"))))
         except ValueError:
             hours = 4
+        self.next_backup = datetime.now() + timedelta(hours=hours)
         self.backup_timer = self.root.after(hours * 3600000, self.periodic_backup)
 
     def periodic_backup(self):
+        if self.backup_timer:
+            self.root.after_cancel(self.backup_timer)
         self.backup_timer = None
         if self.restoring or self.backing_up:
             self.schedule_backup()
@@ -273,10 +282,12 @@ class IndutechproApp:
             self.backing_up = False
             self.backup_error = str(error) if error else None
             self.schedule_backup()
+            if self.current_page_name == "archive":
+                self.pages["archive"].refresh_data()
             if error:
                 messagebox.showwarning("Falha na cópia automática", str(error), parent=self.root)
 
-        run_db_operation(self.root, lambda: recovery.automatic(self.db_manager), done)
+        run_db_operation(self.root, lambda: recovery.scheduled(self.db_manager), done)
 
     def on_closing(self):
         if self.restoring or getattr(self.pages.get("service"), "saving", False):
@@ -288,12 +299,23 @@ class IndutechproApp:
             if "service" in self.pages and not self.pages["service"].save_draft():
                 if not messagebox.askyesno("Rascunho", "Não foi possível guardar o rascunho. Fechar?"):
                     return
-            try:
-                recovery.automatic(self.db_manager)
-            except Exception as error:
-                if not messagebox.askyesno("Falha na cópia", str(error) + "\nFechar sem cópia?"):
-                    return
-            self.db_manager.close_connection()
+            self.backing_up = True
+            self.root.withdraw()
+
+            def finish(path, error):
+                self.backing_up = False
+                if error:
+                    self.root.deiconify()
+                    self.backup_error = str(error)
+                    if not messagebox.askyesno("Falha na cópia", f"{error}\nFechar mesmo assim?", parent=self.root):
+                        if self.current_page_name == "archive":
+                            self.pages["archive"].refresh_data()
+                        return
+                self.db_manager.close_connection()
+                self.root.destroy()
+
+            run_db_operation(self.root, lambda: recovery.scheduled(self.db_manager), finish)
+            return
         self.root.destroy()
 
     def run(self):

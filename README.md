@@ -1,6 +1,6 @@
 # Indutechpro
 
-Aplicacao desktop para gestao de reparacoes, clientes, stock, folha de obra/PDF, importacao/exportacao Excel e backups locais.
+Aplicacao desktop para gestao de reparacoes, clientes, stock, folha de obra/PDF, importacao/exportacao Excel e cópias de segurança locais com segunda pasta opcional.
 
 O projeto foi organizado para uso real em empresa: o codigo pode evoluir sem obrigar a recriar a base de dados ja existente.
 

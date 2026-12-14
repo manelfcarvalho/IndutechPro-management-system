@@ -38,15 +38,8 @@ def save(db, fields, rules):
             raise ValueError("O IVA deve estar entre 0 e 100%.")
         money(number)
         data[key] = str(number)
-    for key, limit, title in (
-        ("backup_hours", 168, "Intervalo em horas"),
-        ("backup_count", 1000, "Número de cópias"),
-        ("backup_mib", 1048576, "Limite em MiB"),
-    ):
-        value = fields[key].strip()
-        if not value.isdecimal() or not 1 <= int(value) <= limit:
-            raise ValueError(f"{title} · indique um número inteiro de 1 a {limit}.")
-        data[key] = str(int(value))
+    if BACKUPS.keys() & fields.keys():
+        data.update(backup_values(fields))
     steps = []
     for weight, price in rules:
         maximum = quantity(weight, "Peso máximo")
@@ -56,4 +49,25 @@ def save(db, fields, rules):
     data["transport_rules"] = json.dumps(steps)
     with db.get_connection() as conn:
         conn.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)", data.items())
+        conn.commit()
+
+
+def backup_values(fields):
+    data = {}
+    for key, limit, title in (
+        ("backup_hours", 168, "Intervalo em horas"),
+        ("backup_count", 1000, "Número de cópias"),
+        ("backup_mib", 1048576, "Limite em MiB"),
+    ):
+        value = fields[key].strip()
+        if not value.isdecimal() or not 1 <= int(value) <= limit:
+            raise ValueError(f"{title} · indique um número inteiro de 1 a {limit}.")
+        data[key] = str(int(value))
+    return data
+
+
+def save_backups(db, fields):
+    values = backup_values(fields)
+    with db.get_connection() as conn:
+        conn.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)", values.items())
         conn.commit()

@@ -1,14 +1,12 @@
 """One preferences window for all company settings."""
 
 import sys
-from datetime import datetime
 from tkinter import messagebox
 
 import customtkinter as c
 
-from database import preferences as prefs, recovery
+from database import preferences as prefs
 from ui import kit as k
-from ui.utils import run_db_operation
 
 
 def show_settings(app, tab="Empresa", source=None):
@@ -45,7 +43,7 @@ class Settings(c.CTkToplevel):
             self.transient(app.root)
         self.entries = {}
         self.rules = []
-        self.data = prefs.read(self.db, {**prefs.COMPANY, **prefs.RATES, **prefs.BACKUPS})
+        self.data = prefs.read(self.db, {**prefs.COMPANY, **prefs.RATES})
         k.label(self, "Definições", 24, k.INK, True).pack(anchor="w", padx=21, pady=(15, 0))
         footer = k.frame(self)
         footer.pack(side="bottom", fill="x", padx=20, pady=14)
@@ -61,7 +59,7 @@ class Settings(c.CTkToplevel):
             text_color=k.INK,
         )
         self.tabs.pack(fill="both", expand=True, padx=19)
-        for name in ("Empresa", "Tarifas", "Transporte", "Cópias"):
+        for name in ("Empresa", "Tarifas", "Transporte"):
             self.tabs.add(name)
         self.tabs.set(tab)
         company = self.panel("Empresa", "Dados a incluir na folha de obra")
@@ -84,23 +82,6 @@ class Settings(c.CTkToplevel):
         k.button(transport, "Adicionar escalão", self.add_rule, "normal", "plus").pack(anchor="w", pady=8)
         for rule in sorted(self.db.get_transport_rules(), key=lambda r: float(r.get("max", r.get("max_weight", 0)))):
             self.add_rule(rule.get("max", rule.get("max_weight")), rule["price"])
-        backups = self.panel("Cópias", "Cópias automáticas locais")
-        self.capacity = k.label(backups, "A consultar…", 13, k.GREEN, True, wraplength=485, justify="left")
-        self.capacity.pack(anchor="w", pady=(0, 8))
-        run_db_operation(app.root, lambda: recovery.usage(self.db), self.show_usage)
-        self.fields(
-            backups,
-            ("backup_hours", "Intervalo · horas"),
-            ("backup_count", "Máximo de cópias"),
-            ("backup_mib", "Limite · MiB"),
-        )
-        self.note(
-            backups,
-            "A base é copiada enquanto a aplicação está aberta e ao fechar. A próxima cópia válida aplica os limites às automáticas mais antigas. A mais recente fica sempre guardada, mesmo que ultrapasse o limite.",
-        )
-        self.note(backups, "Use Dados e cópias para criar uma cópia completa com os anexos e guardá-la noutro disco.")
-        if getattr(app, "backup_error", None):
-            self.note(backups, app.backup_error)
 
     def panel(self, name, title):
         panel = SettingsPanel(self.tabs.tab(name), fg_color=k.PANEL, scrollbar_button_color=k.EDGE)
@@ -110,16 +91,6 @@ class Settings(c.CTkToplevel):
 
     def note(self, body, text):
         k.label(body, text, 13, k.MUTED, wraplength=476, justify="left").pack(anchor="w", pady=9)
-
-    def show_usage(self, data, error):
-        if not self.winfo_exists():
-            return
-        if error:
-            self.capacity.configure(text=str(error), text_color=k.RED)
-            return
-        count, size, stamp = data
-        latest = datetime.fromtimestamp(stamp).strftime("%d/%m/%Y · %H:%M") if stamp else "Ainda sem cópias"
-        self.capacity.configure(text=f"{count} cópias   ·   {size / 1048576:.2f} MiB   ·   {latest}")
 
     def fields(self, parent, *pairs):
         row = k.frame(parent)
@@ -168,7 +139,6 @@ class Settings(c.CTkToplevel):
             )
         except Exception as error:
             return messagebox.showwarning("Verificar definições", str(error), parent=self)
-        self.app.schedule_backup()
         for page in {self.source, self.app.pages.get("service")}:
             if page and page.winfo_exists():
                 page.load_rates()

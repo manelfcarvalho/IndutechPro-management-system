@@ -1,6 +1,8 @@
 """Cópias SQLite verificadas. Nunca substituir o ficheiro de uma ligação ativa."""
 
+import re
 import shutil
+from uuid import uuid4
 import sqlite3
 from contextlib import closing
 from datetime import datetime
@@ -32,25 +34,28 @@ def inspect_backup(path):
 
 
 def backup(db, full=False):
-    base = Path(db.db_path).parent
-    if base.name == "database":
-        base = base.parent
-    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
-    folder = base / "backups"
-    if full:
-        folder /= "completa_" + stamp
+    folder = backup_folder(db)
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"backup_loja_{stamp}.db"
-    with db.get_connection() as source, closing(sqlite3.connect(target)) as dest:
-        if source.in_transaction:
-            raise RuntimeError("Existem alterações por guardar")
-        source.backup(dest)
-        validate(dest)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S-%f")
+    name = f"backup_loja_{stamp}.db"
+    target = folder / ("completa_" + stamp) / name if full else folder / name
+    # Publish a full backup only after every attachment has been copied.
+    with TemporaryDirectory(dir=folder) as temp:
+        stage = Path(temp) / "copy"
+        stage.mkdir()
+        with db.get_connection() as source, closing(sqlite3.connect(stage / name)) as dest:
+            if source.in_transaction:
+                raise RuntimeError("Existem alterações por guardar")
+            source.backup(dest)
+            validate(dest)
         if full:
-            for name in ("components", "datasheets", "repairs"):
-                src = base / "assets" / name
+            for kind in ("components", "datasheets", "repairs"):
+                src = folder.parent / "assets" / kind
                 if src.is_dir():
-                    shutil.copytree(src, folder / "assets" / name)
+                    shutil.copytree(src, stage / "assets" / kind)
+            stage.rename(target.parent)
+        else:
+            (stage / name).replace(target)
     db.last_backup = str(target)
     return target
 
@@ -95,9 +100,10 @@ def backup_folder(db):
 
 
 def managed_files(db):
-    import re
+    return snapshots(backup_folder(db) / "automaticas")
 
-    folder = backup_folder(db) / "automaticas"
+
+def snapshots(folder):
     if folder.is_symlink():
         raise ValueError("A pasta de cópias automáticas é uma ligação.")
     return sorted(
@@ -143,9 +149,14 @@ def automatic(db):
     db.last_backup = str(target)
     if not any(counts[:3]):
         return target
+    rotate(target, count, budget)
+    return target
+
+
+def rotate(target, count, budget):
     remaining = budget - target.stat().st_size
     kept = 1
-    for old in managed_files(db):
+    for old in snapshots(target.parent):
         if old == target:
             continue
         size = old.stat().st_size
@@ -154,4 +165,106 @@ def automatic(db):
             kept += 1
         else:
             old.unlink()
-    return target
+
+
+class SecondaryError(Exception):
+    """The local snapshot is safe, only the secondary write failed."""
+
+
+def destination(db):
+    # Machine-specific. Never accept a path supplied by a restored SQLite file.
+    config = backup_folder(db) / "destino.txt"
+    try:
+        folder = Path(config.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    if not folder.is_absolute() or not re.fullmatch(r"IndutechPro-[a-f0-9]{32}", folder.name):
+        raise ValueError("Volte a escolher a pasta secundária.")
+    return folder
+
+
+def configure_destination(db, selected):
+    local = backup_folder(db)
+    config = local / "destino.txt"
+    if selected is None:
+        config.unlink(missing_ok=True)
+        return
+    parent = Path(selected).resolve(strict=True)
+    if (
+        not parent.is_dir()
+        or parent.is_relative_to(local.resolve())
+        or parent.is_relative_to(local.parent.resolve() / "assets")
+    ):
+        raise ValueError("Escolha outra pasta fora das cópias locais e dos anexos.")
+    local.mkdir(parents=True, exist_ok=True)
+    # A unique directory isolates retention from other PCs and existing files.
+    folder = parent / ("IndutechPro-" + uuid4().hex)
+    folder.mkdir()
+    try:
+        with TemporaryDirectory(dir=local) as tmp:
+            stage = Path(tmp) / "destino.txt"
+            stage.write_text(str(folder), encoding="utf-8")
+            stage.replace(config)
+    except Exception:
+        folder.rmdir()
+        raise
+    return folder
+
+
+def check_folder(folder):
+    if folder.is_symlink() or not folder.is_dir() or folder.resolve() != folder:
+        raise OSError("Pasta secundária indisponível. Verifique a ligação ao disco ou à pasta sincronizada.")
+
+
+def scheduled(db):
+    local = automatic(db)
+    try:
+        folder = destination(db)
+        if folder:
+            check_folder(folder)
+            target = folder / local.name
+            with TemporaryDirectory(dir=folder) as temp:
+                stage = Path(temp) / "copy.tmp"
+                shutil.copyfile(local, stage)
+                counts = inspect_backup(stage)
+                stage.replace(target)
+            if any(counts[:3]):
+                from database.preferences import BACKUPS, read
+
+                limits = read(db, BACKUPS)
+                rotate(target, max(1, int(limits["backup_count"])), max(1, int(limits["backup_mib"])) * 1024**2)
+    except Exception as error:
+        raise SecondaryError(f"Cópia local guardada. Falha na segunda localização. {error}") from error
+    return local
+
+
+def history(db):
+    local = backup_folder(db)
+    records = []
+
+    def add(path, kind):
+        if path.is_symlink() or path.parent.is_symlink():
+            return
+        try:
+            info = path.stat()
+        except FileNotFoundError:
+            return
+        if path.is_file():
+            records.append((info.st_mtime, kind, info.st_size, path))
+
+    for path in managed_files(db):
+        add(path, "Automática")
+    for path in local.glob("backup_loja_*.db"):
+        add(path, "Local")
+    for path in local.glob("completa_*/backup_loja_*.db"):
+        add(path, "Completa")
+    folder = error = None
+    try:
+        folder = destination(db)
+        if folder:
+            check_folder(folder)
+            for path in snapshots(folder):
+                add(path, "Secundária")
+    except (OSError, ValueError) as exc:
+        error = str(exc)
+    return sorted(records, reverse=True), folder, error
