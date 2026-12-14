@@ -42,7 +42,8 @@ def show_equipment(app, serial):
                 return
             rows, count = result
             summary.configure(
-                text=f"{count} registos com esta série ou IMEI · confirme o cliente"
+                text=("1 registo" if count == 1 else f"{count} registos")
+                + " com esta série ou IMEI · confirme o cliente"
                 if count
                 else "Sem registos anteriores."
             )

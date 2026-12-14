@@ -197,8 +197,23 @@ def main():
                 capture("normal", "equipamento")
                 app.close_panel()
                 assert app.pages["service"].device_imei_entry.get() == "exemplo-000"
-                app.show_page("clients")
-                app.root.destroy()
+                from ui.workshop import inventory
+
+                stock = app.show_page("stock")
+                win = inventory(stock, db.get_component_by_id(1))
+
+                def inventory_check():
+                    assert win.table.marked == 1
+                    assert "Saldo" in win.movements.get("1.0", "end")
+                    capture("normal", "inventario")
+                    win.fields[1].delete(0, "end")
+                    win.fields[1].insert(0, "8")
+                    win.save_button.invoke()
+                    assert db.get_component_by_id(1)["minimum"] == 8
+                    app.show_page("clients")
+                    app.root.destroy()
+
+                app.root.after(650, inventory_check)
 
             app.root.after(500, record)
 

@@ -60,7 +60,7 @@ SOURCES = {
         "r.*",
         "r.code r.name r.family r.supplier r.supplier_ref r.location",
         "r.name COLLATE NOCASE,r.id",
-        "name code qty price supplier location preco_compra",
+        "name code qty price supplier supplier_ref location preco_compra minimum",
     ),
     "client_list": ("clients r", "r.*", "r.name r.phone r.nif r.address", "r.id DESC", "name phone nif id address"),
 }
@@ -103,6 +103,8 @@ def read(db, q, *, suggestions=False):
     order = default
     if q.order in sorts.split():
         order = f"r.{q.order} COLLATE NOCASE {'DESC' if q.desc else 'ASC'},r.id DESC"
+    elif q.section == "stock" and q.order == "needed":
+        order = f"max(0,r.minimum-r.qty) {'DESC' if q.desc else 'ASC'},r.id DESC"
     with db.get_connection() as conn:
         if words:
             # Cache repeated names and descriptions for this scan only.

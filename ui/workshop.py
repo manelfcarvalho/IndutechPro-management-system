@@ -66,117 +66,136 @@ def job(page, repair):
 
 
 def inventory(page, initial=None):
-    from tkinter import ttk
+    from database.office import Query, read
+    from ui import kit as k
+    from ui.grid import Grid
+    from ui.panel import Panel, short_date
 
-    db = page.app.db_manager
-    win = window(page, "Inventário · fornecedores e movimentos", "870x590")
-    query = ctk.CTkEntry(win, placeholder_text="Código, fornecedor, referência ou localização")
-    query.pack(fill="x", padx=14, pady=10)
-    cols = ("Código", "Nome", "Fornecedor", "Ref.", "Local", "Stock", "Mínimo", "Pedir")
-    table = ttk.Treeview(win, columns=cols, show="headings", height=10)
-    for col, width in zip(cols, (95, 160, 130, 90, 90, 60, 65, 60)):
-        table.heading(col, text=col)
-        table.column(col, width=width)
-    table.pack(fill="both", expand=True, padx=14)
-    bar = ctk.CTkFrame(win, fg_color="transparent")
-    bar.pack(fill="x", padx=14, pady=4)
-    status = ctk.CTkLabel(bar, text="")
+    app = page.app
+    if not app.close_panel():
+        return
+    db = app.db_manager
+    win = Panel(app, "Inventário e movimentos", 920)
+    query = k.field(win, "Código, componente, fornecedor, referência ou localização")
+    query.pack(fill="x", padx=14, pady=6)
+    footer = k.frame(win)
+    footer.pack(side="bottom", fill="x", padx=14, pady=8)
+    bar = k.frame(footer)
+    bar.pack(fill="x")
+    status = k.label(bar, "", 12, k.MUTED)
     status.pack(side="left")
-    offset = generation = 0
+    offset = generation = log_start = log_generation = 0
     size = 40
-    timer = None
-    form = ctk.CTkFrame(win)
-    form.pack(fill="x", padx=14, pady=6)
+    timer = selected = None
+    form = k.frame(footer)
+    form.pack(fill="x", pady=6)
     fields = []
-    for label in ("Local", "Mínimo", "Fornecedor", "Referência"):
-        ctk.CTkLabel(form, text=label).pack(side="left", padx=4)
-        entry = ctk.CTkEntry(form, width=100)
-        fields.append(entry)
-        entry.pack(side="left")
-    log_bar = ctk.CTkFrame(win, fg_color="transparent")
-    log_bar.pack(fill="x", padx=14)
-    log_title = ctk.CTkLabel(log_bar, text="Movimentos")
+    keys = ("location", "minimum", "supplier", "supplier_ref")
+    for i, title in enumerate(("Local", "Mínimo", "Fornecedor", "Referência")):
+        form.grid_columnconfigure(i, weight=1, uniform="fields")
+        k.label(form, title, 12, k.MUTED).grid(row=0, column=i, sticky="w", padx=3)
+        field = k.field(form, width=70)
+        field.grid(row=1, column=i, sticky="ew", padx=3)
+        fields.append(field)
+    log_bar = k.frame(footer)
+    log_bar.pack(fill="x", pady=4)
+    log_title = k.label(log_bar, "Selecione um componente", 13, k.INK, True, wraplength=275)
     log_title.pack(side="left")
-    log_start = log_generation = 0
-    log = ctk.CTkTextbox(win, height=105)
-    log.pack(fill="x", padx=14, pady=8)
+    log = ctk.CTkTextbox(footer, height=76, fg_color=k.FIELD, text_color=k.MUTED, font=k.font(12))
+    log.pack(fill="x", pady=4)
+
+    def clean():
+        return not selected or all(
+            f.get() == str(selected[key] if selected[key] is not None else "") for f, key in zip(fields, keys)
+        )
+
+    def discard():
+        return clean() or messagebox.askyesno(
+            "Alterações por guardar", "Descartar alterações ao componente?", default="no"
+        )
+
+    win.before_close = discard
+
+    def select(row):
+        nonlocal selected, log_generation
+        if not discard():
+            return
+        selected = row
+        log_generation += 1
+        table.mark(row["id"] if row else None)
+        for field, key in zip(fields, keys):
+            field.configure(state="normal")
+            field.delete(0, "end")
+            if row and row.get(key) is not None:
+                field.insert(0, str(row[key]))
+            if not row:
+                field.configure(state="disabled")
+        save_button.configure(state="normal" if row else "disabled")
+        if row:
+            movements()
+        else:
+            log_title.configure(text="Selecione um componente")
+            log.configure(state="normal")
+            log.delete("1.0", "end")
+            log.configure(state="disabled")
+            older.configure(state="disabled")
+            newer.configure(state="disabled")
 
     def load(event=None, delta=0, focus_id=None):
-        nonlocal timer, generation, offset
+        nonlocal generation, timer, offset
         generation += 1
-        request = generation
+        token = generation
         if timer:
             win.after_cancel(timer)
-        offset = 0 if event else max(0, offset + delta * size)
-        term, low, start = query.get(), page.low.get(), offset
-        previous.configure(state="disabled")
-        following.configure(state="disabled")
+        start = 0 if event else max(0, offset + delta * size)
+        term = query.get().strip()
+        mode = page.mode.get()
+        q = Query(
+            "stock",
+            term,
+            "" if mode == "Todo o stock" else mode,
+            order=table.order,
+            desc=table.desc,
+            offset=start,
+            size=size,
+        )
 
         def run():
-            run_db_operation(
-                page.app.root,
-                lambda: db.search_stock_smart(term, size + 1, start, low),
-                lambda rows, error: display(rows, error, request, focus_id),
-            )
+            nonlocal timer
+            timer = None
+            run_db_operation(app.root, lambda: read(db, q), display)
 
-        timer = win.after(150 if event else 0, run)
+        def display(result, error):
+            nonlocal offset, selected
+            if token != generation or not win.winfo_exists():
+                return
+            if error:
+                status.configure(text=str(error))
+                return
+            if not discard():
+                return
+            rows, count, offset = result
+            table.show(rows)
+            selected = None
+            select(next((row for row in rows if row["id"] == focus_id), None))
+            previous.configure(state="normal" if offset else "disabled")
+            following.configure(state="normal" if offset + len(rows) < count else "disabled")
+            status.configure(text=f"{offset + 1} – {offset + len(rows)} de {count}" if count else "Sem resultados")
 
-    def display(rows, error, request, focus_id):
-        if request != generation or not win.winfo_exists():
-            return
-        if error:
-            status.configure(text=str(error))
-            return
-        table.delete(*table.get_children())
-        log_title.configure(text="Movimentos")
-        newer.configure(state="disabled")
-        older.configure(state="disabled")
-        log.configure(state="normal")
-        log.delete("1.0", "end")
-        log.configure(state="disabled")
-        for field in fields:
-            field.delete(0, "end")
-        previous.configure(state="normal" if offset else "disabled")
-        following.configure(state="normal" if len(rows) > size else "disabled")
-        status.configure(
-            text=f"Componentes {offset + 1} – {offset + min(len(rows), size)}" if rows else "Sem resultados"
-        )
-        for part in rows[:size]:
-            table.insert(
-                "",
-                "end",
-                iid=str(part["id"]),
-                values=(
-                    part["code"],
-                    part["name"],
-                    part["supplier"] or "",
-                    part["supplier_ref"] or "",
-                    part["location"] or "",
-                    part["qty"],
-                    part["minimum"],
-                    max(0, part["minimum"] - part["qty"]),
-                ),
-            )
+        timer = win.after(160 if event else 0, run)
 
-        if focus_id and table.exists(str(focus_id)):
-            table.selection_set(str(focus_id))
-            table.see(str(focus_id))
-
-    def select(event):
-        if not table.selection():
-            return
-        row = table.item(table.selection()[0], "values")
-        for field, index in zip(fields, (4, 6, 2, 3)):
-            field.delete(0, "end")
-            field.insert(0, row[index])
-        movements()
+    table = Grid(win, "inventory", select, lambda: load(True))
+    table.pack(fill="both", expand=True, padx=14)
+    win.table = table
+    win.fields = fields
+    win.movements = log
 
     def movements(direction=0):
         nonlocal log_start, log_generation
-        selection = table.selection()
+        selection = selected
         if not selection:
             return
-        code = table.item(selection[0], "values")[0]
+        code = selection["code"]
         log_generation += 1
         token = log_generation
         log_start = max(0, log_start + 100 * direction) if direction else 0
@@ -196,7 +215,7 @@ def inventory(page, initial=None):
                 ).fetchall()
 
         def display(rows, error):
-            if not win.winfo_exists() or token != log_generation or table.selection() != selection:
+            if not win.winfo_exists() or token != log_generation or selected is not selection:
                 return
             if error:
                 log_title.configure(text=str(error))
@@ -210,41 +229,53 @@ def inventory(page, initial=None):
             log.insert(
                 "end",
                 "".join(
-                    f"{r['created']}    {r['reason']}    {r['delta']:+d}    Saldo {r['balance']}\n" for r in rows[:100]
+                    f"{short_date(r['created'])} {r['created'][11:16]}    {r['reason']}    {r['delta']:+d}    Saldo {r['balance']}\n"
+                    for r in rows[:100]
                 ),
             )
             log.configure(state="disabled")
 
         run_db_operation(page.app.root, fetch, display)
 
-    older = ctk.CTkButton(log_bar, text="Mais antigos", width=110, state="disabled", command=lambda: movements(1))
+    older = k.button(log_bar, "Mais antigos", lambda: movements(1), "quiet")
     older.pack(side="right")
-    newer = ctk.CTkButton(log_bar, text="Mais recentes", width=110, state="disabled", command=lambda: movements(-1))
-    newer.pack(side="right", padx=6)
+    newer = k.button(log_bar, "Mais recentes", lambda: movements(-1), "quiet")
+    newer.pack(side="right")
 
     def save():
-        if not table.selection():
+        if not selected:
             return
-        local, minimum, supplier, ref = [field.get().strip() for field in fields]
+        local, minimum, supplier, ref = [f.get().strip() for f in fields]
         if not minimum.isdecimal() or len(minimum) > 8:
-            messagebox.showwarning("Mínimo inválido", "Indique um número inteiro positivo ou zero.", parent=win)
-            return
-        with db.get_connection() as conn:
-            conn.execute(
-                "UPDATE components SET location=?,minimum=?,supplier=?,supplier_ref=? WHERE id=?",
-                (local, int(minimum), supplier, ref, table.selection()[0]),
-            )
-            conn.commit()
+            return messagebox.showwarning("Mínimo inválido", "Indique um número inteiro positivo ou zero.")
+        try:
+            with db.get_connection() as conn, conn:
+                cursor = conn.execute(
+                    """UPDATE components SET location=?,minimum=?,supplier=?,supplier_ref=?
+                    WHERE id=? AND location IS ? AND minimum IS ? AND supplier IS ? AND supplier_ref IS ?""",
+                    (local, int(minimum), supplier, ref, selected["id"], *(selected[k] for k in keys)),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError("O componente foi alterado. Volte a abrir o inventário.")
+        except Exception as error:
+            return messagebox.showerror("Inventário", str(error))
+        selected.update(zip(keys, (local, int(minimum), supplier, ref)))
+        for field, key in zip(fields, keys):
+            field.delete(0, "end")
+            field.insert(0, str(selected[key]))
         page.refresh_data(force=True)
-        load(focus_id=table.selection()[0])
+        load(focus_id=selected["id"])
 
-    following = ctk.CTkButton(bar, text="Seguinte", width=90, command=lambda: load(delta=1))
+    following = k.button(bar, "Seguinte", lambda: load(delta=1))
     following.pack(side="right")
-    previous = ctk.CTkButton(bar, text="Anterior", width=90, command=lambda: load(delta=-1))
+    previous = k.button(bar, "Anterior", lambda: load(delta=-1), "quiet")
     previous.pack(side="right", padx=6)
-    ctk.CTkButton(form, text="Guardar", width=85, command=save).pack(side="right", padx=6)
-    table.bind("<<TreeviewSelect>>", select)
+    save_button = k.button(form, "Guardar", save, "main")
+    save_button.grid(row=1, column=4, padx=4)
+    win.save_button = save_button
+    select(None)
     query.bind("<KeyRelease>", load)
     if initial:
         query.insert(0, initial["code"])
     load(focus_id=initial["id"] if initial else None)
+    return win

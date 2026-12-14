@@ -10,6 +10,16 @@ from ui import kit as k
 
 # key, title, relative width, minimum available table width
 COLUMNS = {
+    "inventory": [
+        ("code", "Código", 15, 0),
+        ("name", "Componente", 24, 0),
+        ("supplier", "Fornecedor", 18, 690),
+        ("supplier_ref", "Referência", 16, 880),
+        ("location", "Local", 12, 770),
+        ("qty", "Stock", 11, 0),
+        ("minimum", "Mínimo", 11, 0),
+        ("needed", "Pedir", 10, 0),
+    ],
     "history": [
         ("id", "Obra", 11, 0),
         ("date", "Entrada", 15, 0),
@@ -248,7 +258,10 @@ class Grid(c.CTkFrame):
             canvas.create_line(12 * s, (i + 1) * self.rh - 1, width * s, (i + 1) * self.rh - 1, fill=k.EDGE)
             for key, _, x, w in self.cols:
                 value = row.get(key)
-                if key in ("payment_status", "repair_status"):
+                if key == "needed":
+                    needed = max(0, (row["minimum"] or 0) - row["qty"])
+                    self.text(canvas, x, y, str(needed), w - 4, k.GOLD if needed else k.MUTED, 1)
+                elif key in ("payment_status", "repair_status"):
                     self.badge(x, y, value or "—", w, value)
                 elif key == "qty" and value < row["minimum"]:
                     self.badge(x, y, str(value) + " un.", w, "Baixo" if value else "Esgotado")
