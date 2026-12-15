@@ -57,6 +57,17 @@ class OfficeTests(unittest.TestCase):
         self.assertEqual(read(self.db, query, suggestions=True)[0], read(self.db, query)[0])
         self.assertEqual(read(self.db, Query("clients", "impossivel", offset=50)), ([], 0, 0))
 
+    def test_exact_component_outside_suggestions(self):
+        from ui.pages.service_page import _lookup_rows
+
+        for i in range(7):
+            self.db.add_component(f"ABC-{i}", f"Adaptador {i}", 1, 2)
+        self.db.add_component("ABC", "Zener", 1, 2)
+        suggestions = _lookup_rows(self.db, "stock", "ABC", False)[0]
+        self.assertNotIn("ABC", [row["code"] for row in suggestions])
+        self.assertEqual(_lookup_rows(self.db, "stock", "ABC", True)[0][0]["name"], "Zener")
+        self.assertEqual(_lookup_rows(self.db, "stock", "adaptador", True)[1], 5)
+
     def test_search_after_change_and_legacy_parts(self):
         self.assertEqual(read(self.db, Query("stock", "rele"))[1], 1)
         with self.db.get_connection() as conn:

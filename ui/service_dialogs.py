@@ -128,7 +128,18 @@ class ServiceDialogs:
 
         buttons_frame = create_action_footer(main_frame)
 
+        saving = False
+
+        def cancel():
+            if not saving:
+                dialog.destroy()
+
+        dialog.protocol("WM_DELETE_WINDOW", cancel)
+
         def save_stock():
+            nonlocal saving
+            if saving:
+                return
             try:
                 qty_to_add = int(qty_entry.get().strip())
                 if qty_to_add <= 0:
@@ -138,10 +149,21 @@ class ServiceDialogs:
                 messagebox.showerror("Erro", "Por favor, insira uma quantidade valida.")
                 return
 
+            saving = True
+            for widget in (save_button, cancel_button, qty_entry):
+                widget.configure(state="disabled")
+
             def db_operation():
                 return self.app.db_manager.add_stock_quantity(component["id"], qty_to_add)
 
             def callback(new_qty, error):
+                nonlocal saving
+                if not dialog.winfo_exists():
+                    return
+                if error or new_qty is None:
+                    saving = False
+                    for widget in (save_button, cancel_button, qty_entry):
+                        widget.configure(state="normal")
                 if error:
                     messagebox.showerror("Erro", f"Erro ao adicionar stock: {str(error)}")
                     return
@@ -159,8 +181,8 @@ class ServiceDialogs:
 
             run_db_operation(self.app.root, db_operation, callback)
 
-        create_action_button(buttons_frame, "Guardar", save_stock, role="success", width=120)
-        create_action_button(buttons_frame, "Cancelar", dialog.destroy, role="secondary", width=110)
+        save_button = create_action_button(buttons_frame, "Guardar", save_stock, role="success", width=120)
+        cancel_button = create_action_button(buttons_frame, "Cancelar", cancel, role="secondary", width=110)
         apply_modern_style(dialog)
         dialog.bind("<Return>", lambda _event: save_stock())
 

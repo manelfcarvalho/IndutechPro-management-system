@@ -232,11 +232,69 @@ def main():
 
             app.root.after(500, record)
 
+        def check_draft(service):
+            service.hours_entry.delete(0, "end")
+            service.hours_entry.insert(0, "2")
+            with patch.object(db, "set_setting", return_value=False):
+                assert not service.save_draft()
+            assert service.save_draft()
+            with patch.object(db, "get_setting") as fetch, patch.object(db, "set_setting") as write:
+                assert service.save_draft()
+                fetch.assert_not_called()
+                write.assert_not_called()
+            service.hours_entry.delete(0, "end")
+            service.restore_draft()
+            assert service.hours_entry.get() == "2"
+            db.set_setting("draft", "{")
+            with patch("tkinter.messagebox.showwarning") as warn:
+                service.restore_draft()
+                warn.assert_called_once()
+            assert not service.save_draft() and db.get_setting("draft") == "{"
+            with patch("tkinter.messagebox.askyesno", return_value=True):
+                service.clear()
+            assert service.hours_entry.get() == "1" and not db.get_setting("draft")
+
+        def check_late_lookup(service):
+            from types import SimpleNamespace
+
+            service.search_entry.insert(0, "DEMO-01")
+            with (
+                patch.object(service, "after", side_effect=lambda delay, fn: fn()),
+                patch("ui.pages.service_page.run_db_operation") as run,
+            ):
+                service.lookup("stock", SimpleNamespace(keysym="Return"))
+                _, task, display = run.call_args.args
+                result = task()
+            with patch("tkinter.messagebox.askyesno", return_value=True):
+                service.clear()
+            display(result, None)
+            assert not service.selected_components and not service.components_cache
+
+        def check_stock_entry(service):
+            from ui.theme import create_action_button
+
+            part = db.get_component_by_id(6)
+            with (
+                patch("ui.service_dialogs.create_action_button", wraps=create_action_button) as buttons,
+                patch("ui.service_dialogs.run_db_operation") as run,
+            ):
+                service.open_quick_stock_entry(part)
+                save = buttons.call_args_list[0].args[2]
+                save()
+                save()
+                run.assert_called_once()
+                _, task, done = run.call_args.args
+                done(task(), None)
+            assert db.get_component_by_id(6)["qty"] == part["qty"] + 1
+
         def advance():
             case = next(cases, None)
             if case is None:
                 assert app.pages["home"].dashboard_data
                 service = app.pages["service"]
+                check_draft(service)
+                check_late_lookup(service)
+                check_stock_entry(service)
                 service.client_name_entry.insert(0, "Rascunho")
                 assert service.save_draft()
                 service.client_name_entry.delete(0, "end")

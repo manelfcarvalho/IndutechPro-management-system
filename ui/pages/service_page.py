@@ -60,6 +60,14 @@ def _normalize_components_by_id(components: dict) -> dict:
     return normalized
 
 
+def _lookup_rows(db, section, term, submit):
+    if section == "stock" and submit and term:
+        exact = db.get_component_by_code(term)
+        if exact:
+            return [exact], 1, 0
+    return read(db, Query(section, term, size=5), suggestions=True)
+
+
 class ServicePage(ServiceDialogs, ctk.CTkFrame):
     """A single draft shared across three sections and a persistent cost summary."""
 
@@ -76,6 +84,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         "package_weight",
         "horas_teste",
     )
+    cost_defaults = {"hours": "1", "horas_teste": "1", "electricity_hours": "0", "package_weight": "0"}
     labor_types = {"Mão de Obra 1": "labor1", "Mão de Obra 2": "labor2", "Placas": "placas"}
     tabs = ("Identificação", "Componentes", "Custos")
 
@@ -89,6 +98,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.selected_components = []
         self.current_client_id = None
         self.components_cache = {}
+        self.lookup_timers = {}
         self.lookup_ids = {"client_list": 0, "stock": 0}
         self.entries = {}
         self.load_rates()
@@ -175,7 +185,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             entry.grid(row=1, column=i, sticky="ew", padx=5)
             if default:
                 entry.insert(0, default)
-            entry.bind("<KeyRelease>", lambda e: self.update_total())
+            if name in self.cost_defaults:
+                entry.bind("<KeyRelease>", lambda e: self.update_total())
             self.entries[name] = entry
             setattr(self, name + "_entry", entry)
 
@@ -297,21 +308,34 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
     def advance(self):
         self.select_tab(self.tabs[(self.tabs.index(self.steps.get()) + 1) % 3])
 
+    def cancel_lookup(self, section):
+        self.lookup_ids[section] += 1
+        timer = self.lookup_timers.pop(section, None)
+        if timer is not None:
+            self.after_cancel(timer)
+
     def lookup(self, section, event=None):
         stock = section == "stock"
         entry = self.search_entry if stock else self.client_search_entry
         holder = self.results if stock else self.client_results_frame
         term = entry.get().strip()
-        self.lookup_ids[section] += 1
+        self.cancel_lookup(section)
+        submit = bool(event and event.keysym in ("Return", "KP_Enter"))
         token = self.lookup_ids[section]
 
         def display(data, error):
-            if not self.winfo_exists() or token != self.lookup_ids[section]:
+            if not self.winfo_exists() or token != self.lookup_ids[section] or self.saving:
                 return
             for child in holder.winfo_children():
                 child.destroy()
             if not stock:
                 holder.pack(after=entry, fill="x", padx=11)
+            if stock:
+                self.components_cache = {
+                    key: self.components_cache[key]
+                    for key, _ in self.selected_components
+                    if key in self.components_cache
+                }
             if error or not data[0]:
                 k.label(holder, str(error or "Sem resultados"), 12, k.MUTED).pack(anchor="w", padx=5)
                 return
@@ -323,27 +347,26 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 else:
                     title = f"{item['name']}    {item['phone']}"
                     fn = lambda client=item: self.select_client(client)
-                if event and event.keysym == "Return" and (data[1] == 1 or (stock and item["code"] == term)):
+                if submit and term and data[1] == 1:
                     fn()
                     return
                 k.button(holder, title, fn, "quiet", "plus" if stock else "client_list", anchor="w").pack(fill="x")
             self.update_total()
 
         def run():
+            self.lookup_timers.pop(section, None)
             if token == self.lookup_ids[section]:
-                run_db_operation(
-                    self.app.root, lambda: read(self.db, Query(section, term, size=5), suggestions=True), display
-                )
+                run_db_operation(self.app.root, lambda: _lookup_rows(self.db, section, term, submit), display)
 
         if not term and not stock:
             holder.pack_forget()
             for child in holder.winfo_children():
                 child.destroy()
         else:
-            self.after(130, run)
+            self.lookup_timers[section] = self.after(0 if submit else 130, run)
 
     def select_client(self, client):
-        self.lookup_ids["client_list"] += 1
+        self.cancel_lookup("client_list")
         self.current_client_id = client["id"]
         for field in ("name", "phone", "address", "nif"):
             entry = self.entries["client_" + field]
@@ -492,6 +515,14 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             confirm and not messagebox.askyesno("Limpar rascunho", "Apagar os dados desta obra por guardar?")
         ):
             return
+        if confirm and not self.db.set_setting("draft", ""):
+            messagebox.showerror("Rascunho", "Não foi possível limpar o rascunho. Tente novamente.")
+            return
+        self.saved_draft = ""
+        self.cancel_lookup("stock")
+        self.components_cache.clear()
+        for child in self.results.winfo_children():
+            child.destroy()
         self.current_client_id = None
         self.selected_components = []
         self.description_text.delete("1.0", "end")
@@ -500,9 +531,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.search_entry.delete(0, "end")
         for name, entry in self.entries.items():
             entry.delete(0, "end")
-            entry.insert(
-                0, {"hours": "1", "horas_teste": "1", "electricity_hours": "0", "package_weight": "0"}.get(name, "")
-            )
+            entry.insert(0, self.cost_defaults.get(name, ""))
         self.labor_type_segmented.set("Mão de Obra 1")
         self.on_labor_type_changed("Mão de Obra 1")
         self.test_toggle.deselect()
@@ -510,8 +539,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.refresh_selected_list()
         self.select_tab("Identificação")
         self.check_equipment()
-        self.db.set_setting("draft", "")
-        self.indicator.configure(text="Rascunho local")
+        self.indicator.configure(text="Rascunho local", text_color=k.MUTED)
 
     def submit_repair(self):
         if self.saving:
@@ -556,6 +584,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             clear_draft=True,
             expected_vat=self.vat,
         )
+        self.cancel_lookup("stock")
+        self.cancel_lookup("client_list")
         self.saving = True
         self.submit_button.configure(state="disabled")
 
@@ -583,22 +613,60 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             test=self.test_toggle.get(),
         )
         active = any(data[field] for field in (*self.draft_fields[:7], "description", "parts"))
-        value = json.dumps(data) if active else ""
-        if self.app.db_manager.get_setting("draft") != value:
-            return self.app.db_manager.set_setting("draft", value)
+        costs = (
+            data["test"]
+            or data["labor"] != next(iter(self.labor_types))
+            or any(data[key] != default for key, default in self.cost_defaults.items())
+        )
+        value = json.dumps(data) if active or costs else ""
+        if self.saved_draft is None:
+            return not value
+        if self.saved_draft != value:
+            if not self.db.set_setting("draft", value):
+                return False
+            self.saved_draft = value
         return True
 
     def autosave(self):
         if not self.saving and not getattr(self.app, "restoring", False):
-            ok = self.save_draft()
+            ok = self.saved_draft is not None and self.save_draft()
             self.indicator.configure(text="Guardado" if ok else "Falha ao guardar", text_color=k.GREEN if ok else k.RED)
         self.after(10000, self.autosave)
 
     def restore_draft(self):
-        value = self.app.db_manager.get_setting("draft")
+        value = self.saved_draft = self.db.get_setting("draft")
         if not value:
             return
-        data = json.loads(value)
+        try:
+            data = json.loads(value)
+            if not isinstance(data, dict) or not all(
+                isinstance(data[field], str) for field in (*self.draft_fields, "description")
+            ):
+                raise ValueError
+            if data["labor"] not in self.labor_types or data["test"] not in (0, 1):
+                raise ValueError
+            if data["client_id"] is not None and (
+                type(data["client_id"]) is not int or not 0 < data["client_id"] < 2**63
+            ):
+                raise ValueError
+            parts = data["parts"]
+            if (
+                not isinstance(parts, list)
+                or not all(
+                    isinstance(pair, list) and len(pair) == 2 and all(type(v) is int and 0 < v < 2**63 for v in pair)
+                    for pair in parts
+                )
+                or len(dict(parts)) != len(parts)
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, RecursionError):
+            self.saved_draft = None
+            self.indicator.configure(text="Rascunho inválido", text_color=k.RED)
+            messagebox.showwarning(
+                "Rascunho inválido",
+                "Não foi possível recuperar o rascunho. Use Limpar para o descartar e voltar a guardar automaticamente.",
+            )
+            return
         for field in self.draft_fields:
             widget = getattr(self, field + "_entry")
             widget.delete(0, "end")
@@ -612,6 +680,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.on_labor_type_changed(data["labor"])
         if data["test"]:
             self.test_toggle.select()
-            self.toggle_test_fields()
+        else:
+            self.test_toggle.deselect()
+        self.toggle_test_fields()
         self.refresh_data()
-        self.update_total()
