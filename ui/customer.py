@@ -26,7 +26,7 @@ def history(db, client_id, mode, offset, size=20):
             where += " AND payment_status=?"
             args.append(mode)
         rows = conn.execute(
-            f"""SELECT id,client,date,problem_summary,device_imei,repair_status,payment_status,paid_at,
+            f"""SELECT id,client_id,client,date,problem_summary,device_imei,repair_status,payment_status,paid_at,
             total,due_date,warranty_until FROM repairs WHERE {where} ORDER BY date DESC,id DESC LIMIT ? OFFSET ?""",
             (*args, size, offset),
         )
@@ -101,13 +101,7 @@ def client_history(page, client):
             busy = True
 
             def change():
-                with db.get_connection() as conn:
-                    cursor = conn.execute(
-                        "UPDATE repairs SET payment_status=? WHERE client_id=? AND id=? AND payment_status=? AND total=?",
-                        (new, client["id"], row["id"], old, row["total"]),
-                    )
-                    conn.commit()
-                    return cursor.rowcount
+                return db.update_repair_payment_status(row["id"], new, expected=row)
 
             def done(ok, error):
                 nonlocal busy
@@ -116,7 +110,8 @@ def client_history(page, client):
                     messagebox.showwarning("Pagamento", str(error or "O registo já mudou."), parent=app.root)
                 if win.winfo_exists():
                     load(offset)
-                app.pages[app.current_page_name].refresh_data()
+                else:
+                    app.pages[app.current_page_name].refresh_data()
 
             run_db_operation(app.root, change, done)
         return True

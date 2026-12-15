@@ -13,7 +13,7 @@ class InvoiceFilenameTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(filename, "Fatura_Manel_42_20-06-2026.pdf")
+        self.assertEqual(filename, "Folha_de_obra_Manel_42_20-06-2026.pdf")
 
     def test_default_invoice_filename_removes_invalid_windows_characters(self):
         filename = ClientsPage._build_default_invoice_filename(
@@ -24,7 +24,7 @@ class InvoiceFilenameTests(unittest.TestCase):
             }
         )
 
-        self.assertEqual(filename, "Fatura_Cliente_Teste_Loja_7_20-06-2026.pdf")
+        self.assertEqual(filename, "Folha_de_obra_Cliente_Teste_Loja_7_20-06-2026.pdf")
 
 
 if __name__ == "__main__":

@@ -364,128 +364,49 @@ class ClientsPage(Listing):
             parsed_date = datetime.now()
 
         date_formatted = parsed_date.strftime("%d-%m-%Y")
-        return f"Fatura_{client_name}_{invoice_id}_{date_formatted}.pdf"
+        return f"Folha_de_obra_{client_name}_{invoice_id}_{date_formatted}.pdf"
 
-    def generate_pdf(self,repair):
-        # Formatar nome do ficheiro
-        default_filename = self._build_default_invoice_filename(repair)
-
-        # Solicitar localização para salvar
+    def generate_pdf(self, repair):
+        if self.app.exporting_pdf:
+            return
         filename = filedialog.asksaveasfilename(
             defaultextension=".pdf",
-            filetypes=[("PDF files", "*.pdf"), ("All files", "*.*")],
-            initialfile=default_filename,
-            title="Guardar Fatura como PDF"
+            filetypes=[("PDF", "*.pdf")],
+            initialfile=self._build_default_invoice_filename(repair),
+            title="Guardar folha de obra",
         )
-
         if not filename:
-            return  # Utilizador cancelou
+            return
+        if not filename.lower().endswith(".pdf"):
+            messagebox.showerror("Folha de obra", "Escolha um nome terminado em .pdf.")
+            return
 
-        # Verificar se ficheiro está bloqueado
-        if os.path.exists(filename):
+        def generate():
+            from ui.pdf_exporter import export_saved_job
+
+            return export_saved_job(self.app.db_manager, repair, filename)
+
+        def done(path, error):
+            self.app.exporting_pdf = False
+            if error or not path:
+                messagebox.showerror("Não foi possível guardar a folha de obra", str(error or "Erro ao gerar PDF."))
+                return
             try:
-                test_file = open(filename, 'a')
-                test_file.close()
-            except (IOError, PermissionError, OSError):
-                messagebox.showerror(
-                    "Erro",
-                    "O ficheiro está aberto ou não tem permissões de escrita.\n\n"
-                    "Por favor, feche o ficheiro PDF se estiver aberto e tente novamente."
-                )
-                return
-
-        # Gerar PDF em background (incluir taxas no repair dict)
-        def db_operation():
-            """
-            Função pesada executada em background:
-            - Lê taxas/config da BD
-            - Enriquece o dict da reparação
-            - Gera o PDF com reportlab
-            """
-            try:
-                # Obter taxas da base de dados
-                electricity_rate = float(self.app.db_manager.get_setting("electricity_rate", "0.50"))
-                repair_with_rate = repair.copy()
-                repair_with_rate["electricity_rate"] = electricity_rate
-                # labor_type, hours_worked (qty), electricity_hours, package_weight, transport_cost já vêm do repair dict
-
-                # Buscar dados completos do cliente se client_id estiver disponível
-                client_id = repair.get("client_id")
-                if client_id:
-                    client_data = self.app.db_manager.get_client_by_id(client_id)
-                    if client_data:
-                        repair_with_rate["client_nif"] = client_data.get("nif", "")
-                        repair_with_rate["client_address"] = client_data.get("address", "")
-                        repair_with_rate["client_phone"] = client_data.get("phone", "")
-
-                # Passar db_manager para buscar preços de componentes
-                from ui.pdf_exporter import generate_repair_pdf
-
-                success = generate_repair_pdf(repair_with_rate, filename, db_manager=self.app.db_manager)
-                return {"success": success, "error": None}
-            except ImportError as e:
-                return {"success": False, "error": ("import_error", str(e))}
-            except Exception as e:
-                return {"success": False, "error": ("general", str(e))}
-
-        def callback(result, error):
-            """Callback no main thread após geração do PDF."""
-            if error:
-                messagebox.showerror("Erro", f"Erro ao gerar PDF:\n\n{str(error)}")
-                return
-
-            if not isinstance(result, dict):
-                messagebox.showerror("Erro", "Erro inesperado ao gerar PDF.")
-                return
-
-            success = result.get("success", False)
-            err_info = result.get("error")
-
-            if not success:
-                if err_info:
-                    kind, msg = err_info
-                    if kind == "import_error":
-                        messagebox.showerror(
-                            "Erro",
-                            "Biblioteca 'reportlab' não encontrada!\n\n"
-                            "Por favor, instale usando:\npip install reportlab\n\n"
-                            f"Detalhes: {msg}"
-                        )
-                    else:
-                        messagebox.showerror("Erro", f"Erro ao gerar PDF:\n\n{msg}")
+                if os.name == "nt":
+                    os.startfile(str(path))
                 else:
-                    messagebox.showerror("Erro", "Erro ao gerar PDF. Verifique os dados da reparação.")
-                return
-
-            # Sucesso
-            messagebox.showinfo(
-                "Operação Concluída",
-                f"Fatura gerada com sucesso.\n\n"
-                f"Ficheiro: {os.path.basename(filename)}"
-            )
-
-            # Tentar abrir automaticamente
-            try:
-                if os.name == 'nt':  # Windows
-                    os.startfile(filename)
-                elif os.name == 'posix':  # macOS e Linux
                     import subprocess
                     import sys
-                    subprocess.Popen(["open" if sys.platform=="darwin" else "xdg-open",filename])
-            except Exception:
-                # Ignorar se não conseguir abrir
-                pass
 
-        # Executar geração com overlay/progress em background
-        run_db_operation_with_loading(
-            self.app.root,
-            self,           # parent widget para overlay
-            db_operation,
-            callback,
-            loading_message="A gerar PDF...",
-        )
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
+            except OSError:
+                messagebox.showwarning(
+                    "Folha de obra guardada", f"Não foi possível abrir o PDF. Abra o ficheiro para imprimir.\n\n{path}"
+                )
 
-    # Botão Remover (com confirmação segura)
+        self.app.exporting_pdf = True
+        run_db_operation_with_loading(self.app.root, self, generate, done, loading_message="A gerar PDF...")
+
     def safe_delete(self,repair):
         confirm_message = (
             f"Tem a certeza que pretende eliminar este registo?\n\n"
@@ -497,7 +418,7 @@ class ClientsPage(Listing):
 
         if messagebox.askyesno("Confirmar Eliminação", confirm_message):
             def db_operation():
-                return self.app.db_manager.delete_repair(repair["id"])
+                return self.app.db_manager.delete_repair(repair["id"], expected=repair)
 
             def callback(result, error):
                 if error:

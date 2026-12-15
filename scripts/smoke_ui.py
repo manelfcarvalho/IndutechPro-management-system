@@ -118,6 +118,7 @@ def main():
                 from ui.settings import show_settings
                 from ui.customer import client_history
 
+                app.show_page("client_list")
                 client = client_history(app.pages["client_list"], db.get_client_by_id(1))
 
                 def check_menu():
@@ -136,10 +137,24 @@ def main():
                         surface.event_generate("<Leave>")
                         assert menu.cget("fg_color") == menu.cget("button_color") == normal
                     menu._text_label.event_generate("<Enter>")
-                    app.root.after(100, show_tabs)
+                    from ui.grid import Grid
 
-                def show_tabs():
+                    table = next(w for w in descendants(client) if isinstance(w, Grid))
+                    app.root.after(100, lambda: show_tabs(table))
+
+                def show_tabs(table):
                     capture("normal", "cliente", client)
+                    row = next(r for r in table.rows if r["id"] == 33)
+                    assert row["payment_status"] == "Pendente"
+                    with patch("tkinter.messagebox.askyesno", return_value=True):
+                        table.quick(row, "payment_status", None)
+                    app.root.after(150, lambda: confirm_payment(table))
+
+                def confirm_payment(table):
+                    assert app.panel is client and client.winfo_exists()
+                    if not any(r["id"] == 33 and r["payment_status"] == "Pago" and r["paid_at"] for r in table.rows):
+                        app.root.after(80, lambda: confirm_payment(table))
+                        return
                     client.destroy()
                     scroll_before = app.root.bind_all("<MouseWheel>")
                     show_settings(app, "Tarifas")

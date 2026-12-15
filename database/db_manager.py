@@ -1163,26 +1163,18 @@ class DatabaseManager(ClientOperationsMixin):
             conn.commit()
             return repair_id
     
-    def update_repair_payment_status(self, repair_id: int, payment_status: str) -> bool:
-        """
-        Atualiza o estado de pagamento de uma reparação
-        
-        Args:
-            repair_id: ID da reparação
-            payment_status: Novo estado ("Pago" ou "Pendente")
-        
-        Returns:
-            True se sucesso
-        """
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                "UPDATE repairs SET payment_status = ? WHERE id = ?",
-                (payment_status, repair_id)
-            )
-            conn.commit()
-            return cursor.rowcount > 0
-    
+    def update_repair_payment_status(self, repair_id: int, payment_status: str, expected=None) -> bool:
+        """Only apply a payment confirmed against the current job and amount."""
+        if payment_status not in ("Pago", "Pendente"):
+            raise ValueError("Estado de pagamento inválido.")
+        sql = "UPDATE repairs SET payment_status=? WHERE id=?"
+        args = [payment_status, repair_id]
+        if expected is not None:
+            sql += " AND client_id IS ? AND payment_status IS ? AND paid_at IS ? AND total IS ?"
+            args.extend(expected[key] for key in ("client_id", "payment_status", "paid_at", "total"))
+        with self.get_connection() as conn, conn:
+            return conn.execute(sql, args).rowcount == 1
+
     def toggle_payment_status(self, repair_id: int) -> str:
         """
         Alterna o estado de pagamento de uma reparação
@@ -1261,18 +1253,10 @@ class DatabaseManager(ClientOperationsMixin):
                 if original is not None and current != original:
                     raise ValueError("Esta obra foi alterada. Volte a abrir a ficha antes de guardar.")
 
-                def resolve(text):
-                    if not text or not text.strip() or text.strip() == "Nenhum":
-                        return []
-                    parts = self.repair_parts(text)
-                    if not parts or any(part is None for _, _, part in parts):
-                        raise ValueError("Há componentes da obra que já não constam do stock.")
-                    return [(part["id"], n) for ref, n, part in parts]
-
                 old_components_normalized = new_components_normalized = []
                 if "used_parts" in new_data_dict:
-                    old_components_normalized = resolve(current["used_parts"])
-                    new_components_normalized = resolve(new_data_dict["used_parts"])
+                    old_components_normalized = self._checked_stock(current["used_parts"], current["pricing"])
+                    new_components_normalized = self._checked_stock(new_data_dict["used_parts"])
 
                 # 4. Criar dicionários para facilitar lookup (usando IDs)
                 old_dict = {}
@@ -1373,62 +1357,56 @@ class DatabaseManager(ClientOperationsMixin):
         """Compatibilidade com os chamadores antigos, sem contornar as regras de stock."""
         return self.update_repair_with_stock_validation(repair_id, new_data_dict)
 
-    def delete_repair(self, repair_id: int) -> bool:
-        """
-        Remove uma reparação e restaura o stock dos componentes utilizados
-        
-        Args:
-            repair_id: ID da reparação
-        
-        Returns:
-            True se sucesso
-        """
-        try:
-            with self.get_connection() as conn:
-                cursor = conn.cursor()
-                
-                # 1. Obter dados da reparação antes de apagar
-                cursor.execute("SELECT used_parts FROM repairs WHERE id = ?", (repair_id,))
-                row = cursor.fetchone()
-                
-                if not row:
-                    return False  # Reparação não encontrada
-                
-                # sqlite3.Row doesn't have .get(), use index access
-                # Since we're selecting a single column, use row[0] and handle None
-                used_parts_str = row[0] if row[0] else ""
-                
-                # 2. Parse componentes e restaurar stock
-                if used_parts_str and used_parts_str.strip() and used_parts_str.strip() != "Nenhum":
-                    components = self._parse_used_parts(used_parts_str)
-                    
-                    for id_or_code, qty in components:
-                        # Determinar se é ID ou código
-                        if isinstance(id_or_code, int):
-                            # É um ID, buscar diretamente
-                            component = self.get_component_by_id(id_or_code)
-                        else:
-                            # É um código (formato antigo), buscar por código
-                            component = self.get_component_by_code(id_or_code)
-                        
-                        if component:
-                            component_id = component.get("id")
-                            cursor.execute(
-                                "UPDATE components SET qty = qty + ? WHERE id = ?",
-                                (qty, component_id)
-                            )
-                
-                            conn.execute("UPDATE movements SET reason=? WHERE id=(SELECT max(id) FROM movements)",
-                                         (f"Reposição da obra #{repair_id}",))
+    def _checked_stock(self, used, pricing_snapshot=None):
+        """Refuse partial matches from the tolerant parser used for displaying old jobs."""
+        remaining = (used or "").strip()
+        if remaining == "Nenhum":
+            remaining = ""
+        error = "Não foi possível confirmar todos os componentes. Verifique a obra e o stock."
+        parts = self.repair_parts(remaining)
+        stock = []
+        for index, (ref, qty, component) in enumerate(parts):
+            if not component or qty <= 0:
+                raise ValueError(error)
+            pattern = rf"{ref}\s*:\s*{qty}" if isinstance(ref, int) else rf"{re.escape(ref)}\s*\({qty}x?\)"
+            separator = r"\s*,\s*" if index + 1 < len(parts) else r"\s*$"
+            match = re.match(pattern + separator, remaining)
+            if not match:
+                raise ValueError(error)
+            remaining = remaining[match.end():]
+            stock.append((component["id"], qty))
+        if remaining:
+            raise ValueError(error)
+        if pricing_snapshot:
+            import json
 
-                # 3. Apagar reparação
-                cursor.execute("DELETE FROM repairs WHERE id = ?", (repair_id,))
-                conn.commit()
-                return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Erro ao apagar reparação e restaurar stock: {str(e)}")
-            return False
-    
+            try:
+                frozen = [(item["id"], item["qty"]) for item in json.loads(pricing_snapshot)["parts"]]
+            except (TypeError, KeyError, ValueError) as exc:
+                raise ValueError(error) from exc
+            if sorted(frozen) != sorted(stock):
+                raise ValueError(error)
+        return stock
+
+    def delete_repair(self, repair_id: int, expected=None) -> bool:
+        """Restore all stock and delete the job in a single transaction."""
+        with self.get_connection() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone()
+            if row is None:
+                return False
+            if expected is not None and any(
+                row[key] != expected[key] for key in ("client_id", "payment_status", "paid_at", "total", "used_parts")
+            ):
+                raise ValueError("A obra foi alterada. Volte a abrir a ficha.")
+            stock = self._checked_stock(row["used_parts"], row["pricing"])
+            if stock:
+                last = conn.execute("SELECT coalesce(max(id), 0) FROM movements").fetchone()[0]
+                conn.executemany("UPDATE components SET qty=qty+? WHERE id=?", [(n, cid) for cid, n in stock])
+                conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Reposição da obra #{repair_id}", last))
+            conn.execute("DELETE FROM repairs WHERE id=?", (repair_id,))
+            return True
+
     def get_repair_by_id(self, repair_id: int) -> Optional[Dict]:
         """Obtém uma reparação por ID."""
         with self.get_connection() as conn:

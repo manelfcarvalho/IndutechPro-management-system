@@ -5,6 +5,8 @@ Gera documentos profissionais usando reportlab
 
 import os
 from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
@@ -105,6 +107,29 @@ def _lines(row, snapshot, db):
     if row.get("transport_cost"):
         add("PORT", f"Transporte · {row.get('package_weight') or 0:g} kg", 1, row["transport_cost"])
     return parts
+
+
+def export_saved_job(db, selected, filename):
+    """Read fresh job and contact details, then atomically replace the previous printout."""
+    with db.get_connection() as conn:
+        row = conn.execute(
+            """SELECT r.*, c.phone AS client_phone, c.nif AS client_nif, c.address AS client_address
+               FROM repairs r LEFT JOIN clients c ON c.id=r.client_id
+               WHERE r.id=? AND r.client_id IS ?""",
+            (selected["id"], selected["client_id"]),
+        ).fetchone()
+    if row is None:
+        raise ValueError("A obra foi eliminada ou mudou de cliente. Volte a abrir a ficha.")
+    job = dict(row)
+    if not job.get("pricing"):
+        job["electricity_rate"] = float(db.get_setting("electricity_rate", "0.50"))
+    target = Path(filename).absolute()
+    with TemporaryDirectory(dir=target.parent) as folder:
+        temp = Path(folder) / "folha.pdf"
+        if not generate_repair_pdf(job, str(temp), db_manager=db):
+            raise OSError("Não foi possível gerar a folha de obra.")
+        temp.replace(target)
+    return target
 
 
 def generate_repair_pdf(repair_data, filename, db_manager=None):
@@ -262,6 +287,8 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
         )
     notes = [para("PAGAMENTO", 8, muted, True), para(row.get("payment_status") or "Pendente", 13, accent, True)]
     for key, label in (("paid_at", "Pago em"), ("due_date", "Entrega prevista"), ("warranty_until", "Garantia até")):
+        if key == "paid_at" and row.get("payment_status") != "Pago":
+            continue
         if row.get(key):
             notes.append(para(label + "  " + _date(row[key]), 9, muted))
     if not snapshot:

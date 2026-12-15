@@ -53,6 +53,7 @@ class IndutechproApp:
         self.testing = False
         self.backup_timer = None
         self.backing_up = False
+        self.exporting_pdf = False
         self.backup_error = None
         self.restoring = False
         self.root.grid_rowconfigure(1, weight=1)
@@ -301,7 +302,7 @@ class IndutechproApp:
             return
         if not self.close_panel():
             return
-        if self.backing_up:
+        if self.backing_up or self.exporting_pdf:
             self.root.after(500, self.on_closing)
             return
         if hasattr(self, "db_manager"):

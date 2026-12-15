@@ -323,13 +323,13 @@ class Listing(c.CTkFrame):
         prompt = "Voltar a marcar como pendente" if paid else "Confirmar pagamento"
         if messagebox.askyesno(prompt, f"{prompt} da obra #{row['id']} de {row['client']}?"):
             self.write(
-                lambda: self.app.db_manager.update_repair_payment_status(row["id"], "Pendente" if paid else "Pago")
+                lambda: self.app.db_manager.update_repair_payment_status(row["id"], "Pendente" if paid else "Pago", expected=row)
             )
 
     def write(self, task):
         def done(ok, error):
             if not ok or error:
-                messagebox.showerror("Não foi possível guardar", str(error or "O registo já não existe."))
+                messagebox.showerror("Não foi possível guardar", str(error or "O registo mudou ou já não existe. Confirme os dados."))
             self.refresh_data()
 
         run_db_operation(self.app.root, task, done)
