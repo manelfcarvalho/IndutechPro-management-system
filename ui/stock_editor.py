@@ -10,6 +10,7 @@ import customtkinter as c
 
 from database import stock_form
 from ui import kit as k
+from ui.panel import Dialog, Scroll
 from ui.utils import run_db_operation
 
 
@@ -31,7 +32,7 @@ def open_editor(page, component_id=None):
     run_db_operation(page.app.root, load, ready)
 
 
-class StockEditor(c.CTkToplevel):
+class StockEditor(Dialog):
     def __init__(self, page, row, margin):
         super().__init__(page.app.root, fg_color=k.BG)
         self.page, self.original, self.db = page, row, page.app.db_manager
@@ -55,7 +56,7 @@ class StockEditor(c.CTkToplevel):
         head.pack(fill="x", padx=20, pady=(15, 12))
         k.label(head, self.title(), 24, k.INK, True).pack(side="left")
         k.label(head, "Preços sem IVA", 12, k.MUTED).pack(side="right")
-        body = c.CTkScrollableFrame(self, fg_color=k.BG, scrollbar_button_color=k.EDGE)
+        body = Scroll(self, fg_color=k.BG, scrollbar_button_color=k.EDGE)
         body.pack(fill="both", expand=True, padx=(13, 4))
         for i in (0, 1):
             body.grid_columnconfigure(i, weight=1, uniform="panels")
@@ -220,7 +221,7 @@ class StockEditor(c.CTkToplevel):
 
 def margin_settings(page):
     db = page.app.db_manager
-    win = c.CTkToplevel(page.app.root, fg_color=k.BG)
+    win = Dialog(page.app.root, fg_color=k.BG)
     win.transient(page.app.root)
     win.geometry("480x335")
     win.minsize(465, 330)

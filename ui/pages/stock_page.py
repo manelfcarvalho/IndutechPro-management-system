@@ -15,6 +15,7 @@ from ui.theme import (
     create_action_footer,
     create_list_item,
 )
+from ui.panel import Dialog, Scroll
 from ui.utils import run_db_operation
 
 
@@ -83,7 +84,7 @@ class StockPage(Listing):
         """
         try:
             # Criar janela de diálogo
-            dialog = ctk.CTkToplevel(self)
+            dialog = Dialog(self)
             dialog.title("Entrada de Stock")
             dialog.geometry("640x660")
             dialog.minsize(560, 560)
@@ -156,7 +157,7 @@ class StockPage(Listing):
             )
             results_label.pack(fill="x", padx=16, pady=(10, 5))
             
-            results_scrollable = ctk.CTkScrollableFrame(
+            results_scrollable = Scroll(
                 main_frame,
                 fg_color="#151617",
                 corner_radius=8,

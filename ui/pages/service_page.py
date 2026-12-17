@@ -12,6 +12,7 @@ from database.office import Query, read
 from database.pricing import estimate, line, quantity
 from ui import kit as k
 from ui.service_dialogs import ServiceDialogs
+from ui.panel import Scroll
 from ui.utils import run_db_operation
 
 
@@ -124,7 +125,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         )
         self.steps.pack(fill="x", padx=15, pady=(15, 10))
         self.forms = {
-            name: ctk.CTkScrollableFrame(left, fg_color=k.PANEL, scrollbar_button_color=k.EDGE) for name in self.tabs
+            name: Scroll(left, fg_color=k.PANEL, scrollbar_button_color=k.EDGE) for name in self.tabs
         }
         self.build_identity(self.forms[self.tabs[0]])
         self.build_parts(self.forms[self.tabs[1]])

@@ -4,12 +4,13 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
+from ui.panel import Dialog
 from ui.utils import run_db_operation
 from ui.customer import client_history as client_history
 
 
 def window(page, title, size="740x530"):
-    win = ctk.CTkToplevel(page)
+    win = Dialog(page)
     win.title(title)
     win.geometry(size)
     win.transient(page.app.root)

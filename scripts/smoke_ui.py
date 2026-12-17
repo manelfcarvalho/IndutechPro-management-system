@@ -1,6 +1,10 @@
 """Executar a interface com armazenamento temporário."""
 
 import os
+import gc
+import sqlite3
+import threading
+import weakref
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -20,7 +24,12 @@ def main():
 
         seed(db)
         assert len(db.get_all_repairs()) == 32
-        app = IndutechproApp()
+        def open_database():
+            assert threading.current_thread() is not threading.main_thread()
+            return DatabaseManager()
+
+        with patch("ui.app.DatabaseManager", open_database):
+            app = IndutechproApp()
         assert app.root.title() == "IndutechPro · Empresa"
         app.testing = True
         failures = []
@@ -36,6 +45,8 @@ def main():
             for name in ("home", "clients", "client_list", "stock", "service", "reports", "archive")
         )
         completed = []
+        editors = []
+        wheel_after_pages = None
 
         def capture(size, name, target=None):
             if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("INDUTECH_VIRTUAL_SCREEN") == "1":
@@ -74,6 +85,7 @@ def main():
                 if editor is None:
                     app.root.after(70, check_editors)
                     return
+                editors.append(weakref.ref(editor.win))
                 capture("normal", "editar-obra", editor.win)
                 assert editor.reserved == {1: 1}
                 assert editor.total_value_label.cget("text") == "43,05 €"
@@ -95,6 +107,7 @@ def main():
                 if editor is None:
                     app.root.after(70, check_stock)
                     return
+                editors.append(weakref.ref(editor))
                 capture("normal", "editar-componente", editor)
                 assert editor.apply_margin.cget("state") == "normal"
                 original_cost = editor.entries["preco_compra"].get()
@@ -226,11 +239,35 @@ def main():
                     win.save_button.invoke()
                     assert db.get_component_by_id(1)["minimum"] == 8
                     app.show_page("clients")
-                    app.root.destroy()
+                    gc.collect()
+                    assert len(editors) == 2 and not any(ref() is not None for ref in editors)
+                    assert app.root.bind_all("<MouseWheel>") == wheel_after_pages
+                    check_shutdown()
 
                 app.root.after(650, inventory_check)
 
             app.root.after(500, record)
+
+        def check_shutdown():
+            from ui.utils import run_db_operation
+
+            gate = threading.Event()
+
+            def save():
+                assert gate.wait(5)
+                return db.set_setting("shutdown_test", "complete")
+
+            def done(ok, error):
+                assert threading.current_thread() is threading.main_thread()
+                assert ok and not error
+                completed.append("saved")
+
+            run_db_operation(app.root, save, done)
+            app.on_closing()
+            retry = app.close_timer
+            app.on_closing()
+            assert retry and retry == app.close_timer and not app.closing
+            app.root.after(100, gate.set)
 
         def check_draft(service):
             service.hours_entry.delete(0, "end")
@@ -288,10 +325,12 @@ def main():
             assert db.get_component_by_id(6)["qty"] == part["qty"] + 1
 
         def advance():
+            nonlocal wheel_after_pages
             case = next(cases, None)
             if case is None:
                 assert app.pages["home"].dashboard_data
                 service = app.pages["service"]
+                wheel_after_pages = app.root.bind_all("<MouseWheel>")
                 check_draft(service)
                 check_late_lookup(service)
                 check_stock_entry(service)
@@ -358,7 +397,12 @@ def main():
             db.close_connection()
         if failures:
             raise failures[0]
-        if len(completed) != 15 or app.current_page_name != "clients":
+        assert app.root.tasks.closed and completed[-1] == "saved"
+        from contextlib import closing
+
+        with closing(sqlite3.connect(Path(db.last_backup).as_uri() + "?mode=ro", uri=True)) as backup:
+            assert backup.execute("SELECT value FROM settings WHERE key='shutdown_test'").fetchone() == ("complete",)
+        if len(completed) != 16 or app.current_page_name != "clients":
             raise RuntimeError("Navegação incompleta")
 
 

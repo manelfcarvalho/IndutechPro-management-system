@@ -3,11 +3,10 @@
 import json
 from tkinter import messagebox
 
-import customtkinter as c
-
 from database.pricing import line, quantity, totals
 from ui import kit as k
 from ui.pages.service_page import ServicePage
+from ui.panel import Dialog
 from ui.utils import run_db_operation
 
 
@@ -24,7 +23,7 @@ def open_editor(page, repair_id):
         if error:
             messagebox.showerror("Editar obra", str(error))
             return
-        win = c.CTkToplevel(page.app.root, fg_color=k.BG)
+        win = Dialog(page.app.root, fg_color=k.BG)
         win.title(f"Editar obra #{repair_id}")
         win.geometry(f"{min(940, win.winfo_screenwidth() - 40)}x{min(685, win.winfo_screenheight() - 80)}")
         win.minsize(720, 520)

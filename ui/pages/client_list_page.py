@@ -14,6 +14,7 @@ from ui.theme import (
     create_action_button,
     create_action_footer,
 )
+from ui.panel import Dialog
 from ui.utils import run_db_operation
 
 
@@ -27,7 +28,7 @@ class ClientListPage(Listing):
         self.current_edit_id = client_id
 
         # Criar janela de diálogo
-        dialog = ctk.CTkToplevel(self.app.root)
+        dialog = Dialog(self.app.root)
         dialog.title("Editar Cliente" if is_edit else "Novo Cliente")
         dialog.geometry("500x500")
         dialog.minsize(400, 450)

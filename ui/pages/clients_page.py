@@ -21,6 +21,7 @@ from ui.theme import (
     create_action_button,
     create_action_footer,
 )
+from ui.panel import Dialog, Scroll
 from ui.utils import run_db_operation, run_db_operation_with_loading
 
 
@@ -30,7 +31,7 @@ class ClientsPage(Listing):
     def _show_repair_details_impl(self, repair: dict):
         """Implementação real do popup de detalhes (chamado após delay) - Padrão Withdraw-Update-Show para macOS"""
         # STEP 1: Criar janela e IMEDIATAMENTE esconder (withdraw)
-        popup = ctk.CTkToplevel(self.app.root)
+        popup = Dialog(self.app.root)
         popup.title(f"Detalhes da Reparação - {repair.get('client', 'Cliente')}")
         popup.configure(fg_color="#151617")
         popup.withdraw()  # Esconder instantaneamente para evitar crash no macOS
@@ -56,7 +57,7 @@ class ClientsPage(Listing):
         title_label.pack(anchor="w", padx=16, pady=(16, 14))
 
         # Frame scrollável para conteúdo
-        scrollable = ctk.CTkScrollableFrame(
+        scrollable = Scroll(
             main_frame,
             fg_color="#151617",
             corner_radius=8,

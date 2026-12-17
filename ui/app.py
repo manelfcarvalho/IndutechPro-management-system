@@ -16,7 +16,7 @@ from ui.pages.home_page import HomePage
 from ui.pages.overview import Overview
 from ui.pages.service_page import ServicePage
 from ui.pages.stock_page import StockPage
-from ui.utils import resource_path, run_db_operation
+from ui.utils import BackgroundTasks, resource_path, run_db_operation
 from ui.pages.backups import Backups
 from ui.settings import show_settings
 from ui.panel import Panel, Scroll
@@ -58,6 +58,12 @@ class IndutechproApp:
         self.restoring = False
         self.root.grid_rowconfigure(1, weight=1)
         self.root.grid_columnconfigure(1, weight=1)
+        self.close_timer = None
+        self.closing = False
+        self.root.tasks = BackgroundTasks(self.root)
+        self.root.bind("<Destroy>", self.cleanup, add="+")
+        # Open SQLite while building the shell, without calling Tk from the worker.
+        run_db_operation(self.root, DatabaseManager, self.start)
         self.sidebar()
         self.header()
         self.container = k.frame(self.root, k.BG)
@@ -65,14 +71,21 @@ class IndutechproApp:
         self.panel = None
         self.container.bind("<Configure>", lambda e: self.panel and self.panel.arrange(), add="+")
         self.root.bind("<Escape>", lambda e: self.close_panel(), add="+")
-        self.root.after_idle(self.start)
+
+    def cleanup(self, event):
+        if event.widget is self.root:
+            self.root.tasks.shutdown()
 
     def close_panel(self):
         return self.panel is None or self.panel.dismiss()
 
-    def start(self):
+    def start(self, db, error):
         try:
-            self.db_manager = DatabaseManager()
+            if error is not None:
+                raise error
+            self.db_manager = db
+            if self.close_timer is not None:
+                return
             self.show_page("home")
             self.schedule_backup()
             if self.testing:
@@ -81,7 +94,7 @@ class IndutechproApp:
                 from updater import check, ready
 
                 ready()
-                self.root.after(3200, lambda: check(self, quiet=True))
+                self.root.after(3200, lambda: not self.closing and check(self, quiet=True))
             for key, fn in [("k", self.search), ("n", lambda: self.show_page("service")), ("f", self.focus_filter)]:
                 self.root.bind(f"<{k.MOD}-{key}>", lambda e, fn=fn: fn())
         except Exception as exc:
@@ -115,7 +128,7 @@ class IndutechproApp:
         for title, mark, fn in [
             ("Atualizações", "update", self.update),
             (NAV["archive"][0], "archive", lambda: self.show_page("archive")),
-            ("Definições", "settings", lambda: show_settings(self)),
+            ("Definições", "settings", lambda: hasattr(self, "db_manager") and show_settings(self)),
         ]:
             item = k.button(side, " " + title, fn, "quiet", mark, anchor="w")
             item.pack(side="bottom", fill="x", padx=11, pady=1)
@@ -143,7 +156,7 @@ class IndutechproApp:
         return self.pages[key]
 
     def show_page(self, key, *, refresh=True):
-        if self.restoring or not hasattr(self, "db_manager"):
+        if self.closing or self.restoring or not hasattr(self, "db_manager"):
             return
         if not self.close_panel():
             return
@@ -260,6 +273,8 @@ class IndutechproApp:
         search()
 
     def update(self):
+        if not hasattr(self, "db_manager") or self.closing:
+            return
         from updater import check
 
         if self.testing:
@@ -278,6 +293,8 @@ class IndutechproApp:
         self.backup_timer = self.root.after(hours * 3600000, self.periodic_backup)
 
     def periodic_backup(self):
+        if self.closing:
+            return
         if self.backup_timer:
             self.root.after_cancel(self.backup_timer)
         self.backup_timer = None
@@ -297,19 +314,27 @@ class IndutechproApp:
 
         run_db_operation(self.root, lambda: recovery.scheduled(self.db_manager), done)
 
+    def retry_close(self):
+        self.close_timer = None
+        self.on_closing()
+
     def on_closing(self):
-        if self.restoring or getattr(self.pages.get("service"), "saving", False):
+        if self.closing or self.close_timer is not None or self.restoring:
             return
         if not self.close_panel():
             return
-        if self.backing_up or self.exporting_pdf:
-            self.root.after(500, self.on_closing)
+        if self.root.tasks.pending or self.root.tasks.delivering or self.backing_up or self.exporting_pdf:
+            self.close_timer = self.root.after(75, self.retry_close)
             return
         if hasattr(self, "db_manager"):
             if "service" in self.pages and not self.pages["service"].save_draft():
                 if not messagebox.askyesno("Rascunho", "Não foi possível guardar o rascunho. Fechar?"):
                     return
+            self.closing = True
             self.backing_up = True
+            if self.backup_timer:
+                self.root.after_cancel(self.backup_timer)
+                self.backup_timer = None
             self.root.withdraw()
 
             def finish(path, error):
@@ -318,6 +343,8 @@ class IndutechproApp:
                     self.root.deiconify()
                     self.backup_error = str(error)
                     if not messagebox.askyesno("Falha na cópia", f"{error}\nFechar mesmo assim?", parent=self.root):
+                        self.closing = False
+                        self.schedule_backup()
                         if self.current_page_name == "archive":
                             self.pages["archive"].refresh_data()
                         return

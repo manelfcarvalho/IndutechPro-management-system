@@ -6,6 +6,7 @@ Inclui threading helpers, debouncer e loading overlay
 import os
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import customtkinter as ctk
 from typing import Callable, Any, Optional
 
@@ -87,48 +88,57 @@ class Debouncer:
             pass  # Ignorar erros para não quebrar o event loop
 
 
+class BackgroundTasks:
+    """Only the Tk thread schedules or delivers callbacks. Idle windows never poll."""
+
+    def __init__(self, root):
+        self.root = root
+        self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="indutech")
+        self.pending = {}
+        self.timer = None
+        self.closed = False
+        self.delivering = False
+
+    def submit(self, task, callback, *args, **kwargs):
+        if self.closed:
+            raise RuntimeError("A aplicação está a fechar.")
+        future = self.pool.submit(task, *args, **kwargs)
+        self.pending[future] = callback
+        if self.timer is None and not self.delivering:
+            self.timer = self.root.after(10, self.deliver)
+        return future
+
+    def deliver(self):
+        self.timer = None
+        self.delivering = True
+        for future in tuple(self.pending):
+            if self.closed:
+                return
+            if not future.done():
+                continue
+            callback = self.pending.pop(future)
+            if future.cancelled():
+                continue
+            error = future.exception()
+            try:
+                callback(None if error else future.result(), error)
+            except Exception as exc:
+                self.root.report_callback_exception(type(exc), exc, exc.__traceback__)
+        self.delivering = False
+        if self.pending and self.timer is None:
+            self.timer = self.root.after(15, self.deliver)
+
+    def shutdown(self):
+        self.closed = True
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        self.pending.clear()
+        self.pool.shutdown(wait=False)
+
+
 def run_db_operation(root, db_func: Callable, ui_callback: Callable, *args, **kwargs):
-    """
-    Executa uma operação de base de dados em background thread
-    Garante que callbacks UI são executados no main thread
-    
-    Args:
-        root: Root window para agendar callbacks no main thread
-        db_func: Função da base de dados a executar
-        ui_callback: Callback para atualizar UI (recebe resultado, erro)
-        *args, **kwargs: Argumentos para db_func
-    """
-    def worker():
-        try:
-            result = db_func(*args, **kwargs)
-            # Agendar callback no main thread de forma segura
-            def safe_callback():
-                try:
-                    ui_callback(result, None)
-                except Exception as e:
-                    # Log error but don't crash
-                    error_msg = str(e)  # Capture as string immediately
-                    root.report_callback_exception(type(e), e, e.__traceback__)
-            
-            root.after(0, safe_callback)
-        except Exception as e:
-            # Capture exception message as string immediately (before closure)
-            error_msg = str(e)
-            error_obj = e  # Keep reference to exception object for callback
-            
-            # Agendar callback de erro no main thread
-            def error_callback():
-                try:
-                    ui_callback(None, error_obj)
-                except Exception:
-                    # Se callback falhar, apenas log
-                    print(f"Error in error callback: {error_msg}")
-            
-            root.after(0, error_callback)
-    
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    return thread
+    return root.tasks.submit(db_func, ui_callback, *args, **kwargs)
 
 
 class LoadingOverlay:

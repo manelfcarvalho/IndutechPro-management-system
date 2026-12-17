@@ -13,6 +13,7 @@ from ui.theme import (
     create_action_footer,
     create_popup_card,
 )
+from ui.panel import Dialog
 from ui.utils import run_db_operation
 
 
@@ -23,7 +24,7 @@ class ServiceDialogs:
             messagebox.showerror("Erro", "Componente invalido. Verifique os dados do stock.")
             return
 
-        dialog = ctk.CTkToplevel(self.app.root)
+        dialog = Dialog(self.app.root)
         dialog.title("Adicionar Stock")
         dialog.geometry("500x360")
         dialog.minsize(460, 340)

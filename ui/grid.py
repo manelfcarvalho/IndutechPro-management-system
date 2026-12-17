@@ -220,6 +220,12 @@ class Grid(c.CTkFrame):
         self.body.create_oval((x + 8) * s, y - 2.5 * s, (x + 13) * s, y + 2.5 * s, fill=fg, outline="")
         self.text(self.body, x + 18, y, name, width - 21, fg, 3)
 
+    def destroy(self):
+        if self.resize_job is not None:
+            self.after_cancel(self.resize_job)
+            self.resize_job = None
+        super().destroy()
+
     def schedule_draw(self, event):
         if self.rows and event.width == getattr(self, "drawn_width", None):
             return

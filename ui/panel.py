@@ -13,6 +13,13 @@ def short_date(value):
         return value or "—"
 
 
+class Dialog(c.CTkToplevel):
+    def destroy(self):
+        super().destroy()
+        # CustomTkinter 5.2.2 removes the window callbacks but keeps its DPI key.
+        c.ScalingTracker.window_dpi_scaling_dict.pop(self, None)
+
+
 class Scroll(c.CTkScrollableFrame):
     # CTk's global wheel bindings otherwise retain destroyed panels.
     def bind_all(self, sequence=None, func=None, add=None):

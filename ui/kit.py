@@ -161,6 +161,15 @@ def icon(kind, color=MUTED, size=18):
     return c.CTkImage(image, image, size=(size, size))
 
 
+class _Button(c.CTkButton):
+    def destroy(self):
+        # Cached CTkImage objects otherwise retain every button that used them.
+        image = self.cget("image")
+        if isinstance(image, c.CTkImage):
+            image.remove_configure_callback(self._update_image)
+        super().destroy()
+
+
 def button(parent, text, command, role="normal", symbol=None, width=0, **kw):
     bg, hover, fg = {
         "main": (ORANGE, "#FF946B", "#22150F"),
@@ -168,7 +177,7 @@ def button(parent, text, command, role="normal", symbol=None, width=0, **kw):
         "danger": ("#39252A", "#512A31", RED),
         "normal": (SOFT, HOVER, INK),
     }[role]
-    return c.CTkButton(
+    return _Button(
         parent,
         text=text,
         command=command,
