@@ -170,9 +170,7 @@ class StockEditor(Dialog):
             self.view.pack(side="left", padx=5)
 
     def open_pdf(self):
-        path = Path(self.pdf or self.path)
-        if not path.is_absolute():
-            path = Path(self.db.db_path).parent.parent / path
+        path = Path(self.pdf) if self.pdf else stock_form.datasheet_path(self.db, self.path)
         try:
             if not path.is_file() or path.suffix.lower() != ".pdf":
                 raise ValueError("Ficha PDF indisponível.")

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 import customtkinter as ctk
 
+from database.pricing import saved_pricing
 from ui import kit as k
 from ui.theme import (
     BRAND,
@@ -119,11 +120,14 @@ class HomePage(ctk.CTkFrame):
             end = bounds["end"]
             dates = (start.date().isoformat() if start else "", end.date().isoformat() if end else "9999")
             with self.app.db_manager.get_connection() as conn:
+                columns = {r[1] for r in conn.execute("PRAGMA table_info(repairs)")}
+                historical = "parts_snapshot" if "parts_snapshot" in columns else "NULL AS parts_snapshot"
                 repairs = [
                     dict(row)
                     for row in conn.execute(
                         "SELECT date, paid_at, total, payment_status, used_parts, labor_type, hours_worked, horas_teste, "
-                        "preco_hora_teste, pricing FROM repairs WHERE (date>=? AND date<?) OR (paid_at>=? AND paid_at<?)",
+                        f"preco_hora_teste, pricing, {historical} FROM repairs "
+                        "WHERE (date>=? AND date<?) OR (paid_at>=? AND paid_at<?)",
                         dates * 2,
                     )
                 ]
@@ -152,7 +156,9 @@ class HomePage(ctk.CTkFrame):
         current_parts = self._collect_parts(current_repairs)
         previous_parts = self._collect_parts(previous_repairs)
         # Only jobs predating price snapshots need a lookup in the live catalogue.
-        legacy = [r for r in received if not r.get("pricing")]
+        for row in received:
+            row["_saved_parts"] = saved_pricing(row).get("parts")
+        legacy = [r for r in received if r["_saved_parts"] is None]
         component_ids = sorted({ref for ref, _ in self._collect_parts(legacy) if isinstance(ref, int)})
         components = {}
         for i in range(0, len(component_ids), 500):
@@ -413,10 +419,8 @@ class HomePage(ctk.CTkFrame):
         return sum(self._safe_float(repair.get("total")) for repair in repairs if self._is_paid(repair))
 
     def _repair_profit(self, repair, components):
-        if repair.get("pricing"):
-            import json
-
-            items = json.loads(repair["pricing"])["parts"]
+        items = repair["_saved_parts"] if "_saved_parts" in repair else saved_pricing(repair).get("parts")
+        if items is not None:
             return self._safe_float(repair["total"]) - sum(i["cost"] * i["qty"] for i in items)
         cost = 0.0
         for ref, qty in self._collect_parts([repair]):

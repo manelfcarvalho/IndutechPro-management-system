@@ -17,7 +17,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from database import preferences
-from database.pricing import line, rates_for, totals
+from database.pricing import line, money, rates_for, saved_pricing, totals
 from ui.utils import resource_path
 
 
@@ -66,7 +66,6 @@ def format_currency(value: float) -> str:
         return "0.00 €"
 
 
-import json
 
 
 def _date(value):
@@ -136,13 +135,25 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
     """Render from the saved job, never reprice a historic total."""
     row = dict(repair_data)
     company = preferences.read(db_manager, preferences.COMPANY) if db_manager else preferences.COMPANY
-    snapshot = json.loads(row.get("pricing") or "{}") or {}
+    snapshot = saved_pricing(row)
     items = _lines(row, snapshot, db_manager)
     vat = float(snapshot.get("vat", 23))
     net = row.get("total")
     if net is None:
         net = totals(*(p["total"] or 0 for p in items))[0]
     net, tax, gross = totals(net, vat=vat)
+    legacy_note = None
+    if not row.get("pricing"):
+        legacy_note = "Preços unitários indicativos. Prevalece o líquido registado na obra."
+        if items:
+            difference = money(net - totals(*(item["total"] or 0 for item in items))[0])
+            complete = all(item["price"] is not None for item in items)
+            raw = sum(item["qty"] * item["price"] for item in items) if complete else None
+            if complete and difference and abs(raw - float(row["total"])) < 0.000001:
+                legacy_note = f"Preços indicativos. Ajuste de arredondamento no subtotal: {difference:+.2f} €."
+            elif not complete or difference:
+                legacy_note = "Preços por linha indisponíveis. O subtotal é o valor registado na obra."
+                items = [dict(item, price=None, total=None) for item in items]
     ref = str(row.get("id", "—"))
     ink = "#18232F"
     muted = "#506073"
@@ -291,10 +302,8 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
             continue
         if row.get(key):
             notes.append(para(label + "  " + _date(row[key]), 9, muted))
-    if not snapshot:
-        notes.extend(
-            [Spacer(1, 6), para("Preços unitários indicativos. Prevalece o líquido registado na obra.", 8, muted)]
-        )
+    if legacy_note:
+        notes.extend([Spacer(1, 6), para(legacy_note, 8, muted)])
     summary = grid(
         [
             [

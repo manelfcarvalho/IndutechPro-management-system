@@ -28,6 +28,42 @@ def vat_rate(db):
     return value
 
 
+def saved_pricing(row):
+    """Read both generations of saved prices without changing the original repair."""
+    if row.get("pricing"):
+        return json.loads(row["pricing"]) or {}
+    if not row.get("parts_snapshot"):
+        return {}
+    try:
+        old = json.loads(row["parts_snapshot"])
+        if old["version"] != 1:
+            return {}
+        parts = []
+        for item in old["components"]:
+            qty = item["qty"]
+            if type(qty) is not int or qty <= 0 or type(item["id"]) is not int:
+                return {}
+            price = quantity(item["sale_price"], "Venda")
+            parts.append(
+                dict(
+                    id=item["id"],
+                    code=item["code"],
+                    name=item["name"],
+                    qty=qty,
+                    price=price,
+                    total=line(qty, price),
+                    cost=quantity(item["purchase_price"], "Compra"),
+                )
+            )
+        # A previous Excel import may have replaced the component list.
+        refs = (row.get("used_parts") or "").replace(" ", "")
+        if ("" if refs == "Nenhum" else refs) != ",".join(f"{p['id']}:{p['qty']}" for p in parts):
+            return {}
+        return {"parts": parts, "rate": quantity(old["labor"]["rate"], "Mão de obra")}
+    except (ValueError, KeyError, TypeError, ArithmeticError, RecursionError):
+        return {}
+
+
 def freeze(db, conn, repair_id, expected_vat=None):
     """Guardar a composição do orçamento na mesma transação que a obra."""
     row = dict(conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone())

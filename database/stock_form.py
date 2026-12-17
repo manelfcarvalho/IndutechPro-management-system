@@ -9,6 +9,14 @@ from uuid import uuid4
 from database.pricing import money, quantity
 
 
+def datasheet_path(db, stored):
+    """Relative paths in Windows installations use backslashes even on a copied drive."""
+    path = Path(stored)
+    if path.is_absolute():
+        return path
+    return Path(db.db_path).parent.parent / str(stored).replace("\\", "/")
+
+
 def units(text, name):
     text = str(text).strip()
     if not text.isdecimal() or len(text) > 9:

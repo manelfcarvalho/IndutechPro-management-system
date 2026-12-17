@@ -1,9 +1,8 @@
 """Edit an existing job without touching the new-job draft."""
 
-import json
 from tkinter import messagebox
 
-from database.pricing import line, quantity, totals
+from database.pricing import line, quantity, saved_pricing, totals
 from ui import kit as k
 from ui.pages.service_page import ServicePage
 from ui.panel import Dialog
@@ -87,14 +86,14 @@ class RepairEditor(ServicePage):
         self.initial = self.signature()
         self.stored_vat = 23
         self.original_lines = [None] * 5
-        if row.get("pricing"):
+        if row.get("pricing") or row.get("parts_snapshot"):
             try:
-                price = json.loads(row["pricing"])
+                price = saved_pricing(row)
                 self.stored_vat = float(price.get("vat", 23))
                 self.original_lines = [
                     totals(*(part["total"] for part in price["parts"]))[0],
                     line(row["hours_worked"], price["rate"]),
-                    line(row["electricity_hours"], price["electricity"]),
+                    line(row["electricity_hours"], price["electricity"]) if "electricity" in price else None,
                     row["transport_cost"],
                     line(row["horas_teste"], row["preco_hora_teste"]),
                 ]
