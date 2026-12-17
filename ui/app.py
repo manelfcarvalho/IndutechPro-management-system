@@ -132,7 +132,7 @@ class IndutechproApp:
         ]:
             item = k.button(side, " " + title, fn, "quiet", mark, anchor="w")
             item.pack(side="bottom", fill="x", padx=11, pady=1)
-            if mark == "archive":
+            if mark in ("archive", "settings"):
                 self.nav[mark] = item
 
     def header(self):
@@ -167,6 +167,12 @@ class IndutechproApp:
             self.pages[previous].pack_forget()
         self.current_page_name = key
         target.pack(fill="both", expand=True)
+        self.highlight_nav(key, previous)
+        if refresh and (existing or key in ("clients", "client_list", "stock", "archive")):
+            target.refresh_data()
+        return target
+
+    def highlight_nav(self, key, previous):
         for name, widget in self.nav.items():
             if previous and name not in (previous, key):
                 continue
@@ -177,9 +183,6 @@ class IndutechproApp:
                 text_color=color,
                 image=k.icon("plus" if name == "service" else name, color, 17),
             )
-        if refresh and (existing or key in ("clients", "client_list", "stock", "archive")):
-            target.refresh_data()
-        return target
 
     def browse(self, key, mode="", payment="", term=""):
         page = self.show_page(key, refresh=False)

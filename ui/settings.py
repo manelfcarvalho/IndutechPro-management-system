@@ -1,12 +1,10 @@
 """One preferences window for all company settings."""
 
-from ui.panel import Panel, Scroll
 from tkinter import messagebox
-
-import customtkinter as c
 
 from database import preferences as prefs
 from ui import kit as k
+from ui.panel import Panel, Scroll
 
 
 def show_settings(app, tab="Empresa", source=None):
@@ -14,7 +12,7 @@ def show_settings(app, tab="Empresa", source=None):
         return
     window = getattr(app, "settings_window", None)
     if window and window.winfo_exists():
-        window.tabs.set(tab)
+        window.select(tab)
         window.focus_set()
         return
     if app.close_panel():
@@ -39,44 +37,74 @@ class Settings(Panel):
         self.entries = {}
         self.rules = []
         self.data = prefs.read(self.db, {**prefs.COMPANY, **prefs.RATES})
-        footer = k.frame(self)
-        footer.pack(side="bottom", fill="x", padx=20, pady=14)
-        k.button(footer, "Guardar definições", self.save, "main", "check").pack(side="right")
-        k.button(footer, "Cancelar", self.dismiss, "quiet").pack(side="right", padx=6)
-        self.tabs = c.CTkTabview(
-            self,
-            fg_color=k.PANEL,
-            segmented_button_selected_color="#6A3928",
-            segmented_button_selected_hover_color="#81422A",
-            segmented_button_unselected_color=k.SOFT,
-            segmented_button_unselected_hover_color=k.HOVER,
-            text_color=k.INK,
+        app.highlight_nav("settings", app.current_page_name)
+        self.sections = []
+        self.compact = None
+        self.buttons = {}
+        self.pages = {}
+        self.active = None
+        navigation = k.frame(self)
+        navigation.pack(fill="x", pady=(12, 0))
+        for name, icon in (("Empresa", "company"), ("Tarifas", "money"), ("Transporte", "truck")):
+            slot = k.frame(navigation)
+            slot.pack(side="left", padx=(0, 12))
+            button = k.button(slot, name, lambda key=name: self.select(key), "quiet", icon, width=126)
+            button.configure(font=k.font(14, True))
+            button.pack(pady=(0, 5))
+            line = k.frame(slot, k.BG, height=2)
+            line.pack(fill="x")
+            self.buttons[name] = button, line, icon
+        k.frame(self, k.EDGE, height=1).pack(fill="x")
+        self.card = k.card(self)
+        self.card.pack(fill="x", pady=(20, 0))
+        footer = k.frame(self.card)
+        footer.pack(side="bottom", fill="x", padx=22, pady=16)
+        k.button(footer, "Guardar definições", self.save, "main", "check", width=172).pack(side="right")
+        k.button(footer, "Cancelar", self.dismiss, "normal", width=102).pack(side="right", padx=10)
+        k.frame(self.card, k.EDGE, height=1).pack(side="bottom", fill="x", padx=1)
+        for name in self.buttons:
+            body = Scroll(self.card, fg_color=k.PANEL, corner_radius=0, scrollbar_button_color=k.EDGE)
+            body.bind("<Configure>", lambda e, panel=body: self.fit(panel), add="+")
+            body._parent_canvas.bind("<Configure>", lambda e, panel=body: self.fit(panel), add="+")
+            self.pages[name] = body
+
+        company = self.pages["Empresa"]
+        identity = self.section(company, "Identificação", "O nome e o NIF aparecem no cabeçalho da folha de obra.")
+        self.fields(identity, ("company_name", "Nome da empresa"), ("company_tax_id", "NIF"))
+        contact = self.section(
+            company, "Contactos", "As reimpressões usam os contactos atuais. Os campos em branco não aparecem no PDF."
         )
-        self.tabs.pack(fill="both", expand=True, padx=19)
-        for name in ("Empresa", "Tarifas", "Transporte"):
-            self.tabs.add(name)
-        k.tab_cursors(self.tabs._segmented_button)
-        self.tabs.set(tab)
-        company = self.panel("Empresa", "Dados a incluir na folha de obra")
-        self.fields(company, ("company_name", "Nome da empresa"), ("company_tax_id", "NIF"))
-        self.fields(company, ("company_address", "Morada"))
-        self.fields(company, ("company_contact", "Telefone e e-mail"))
-        self.note(company, "Os campos em branco não aparecem no PDF. As reimpressões usam os contactos atuais.")
-        rates = self.panel("Tarifas", "Preços sem IVA")
-        self.fields(rates, ("labor_rate_1", "Mão de obra 1 · €/h"), ("labor_rate_2", "Mão de obra 2 · €/h"))
-        self.fields(rates, ("placas_price", "Placa · €/un."), ("test_hourly_rate", "Testes · €/h"))
-        self.fields(rates, ("electricity_rate", "Eletricidade · €/h"), ("vat_rate", "IVA · %"))
-        self.note(rates, "As alterações aplicam-se a novas obras e a orçamentos recalculados com confirmação.")
-        transport = self.panel("Transporte", "Escalões de transporte")
-        self.note(
-            transport,
-            "Indique o peso máximo de cada escalão por ordem crescente. Acima do último limite aplica-se o último preço. Sem escalões, o transporte é gratuito.",
+        self.fields(contact, ("company_address", "Morada"))
+        self.fields(contact, ("company_contact", "Telefone e e-mail"))
+
+        rates = self.pages["Tarifas"]
+        work = self.section(
+            rates, "Mão de obra", "Preços sem IVA para novas obras e orçamentos recalculados com confirmação."
         )
+        self.fields(work, ("labor_rate_1", "Mão de obra 1 · €/h"), ("labor_rate_2", "Mão de obra 2 · €/h"))
+        self.fields(work, ("placas_price", "Placa · €/un."), ("test_hourly_rate", "Testes · €/h"))
+        other = self.section(rates, "Eletricidade e IVA", "O IVA aplica-se ao valor líquido da obra.")
+        self.fields(other, ("electricity_rate", "Eletricidade · €/h"), ("vat_rate", "IVA · %"))
+
+        transport = self.section(
+            self.pages["Transporte"],
+            "Escalões de transporte",
+            "Indique os pesos máximos por ordem crescente. Acima do último limite aplica-se o último preço. Sem escalões, o transporte é gratuito.",
+        )
+        headings = k.frame(transport)
+        headings.pack(fill="x")
+        headings.grid_columnconfigure((0, 1), weight=1, uniform="limits")
+        headings.grid_columnconfigure(2, minsize=94)
+        for i, label in enumerate(("Peso máximo · kg", "Preço · €")):
+            k.label(headings, label, 13, k.INK, True).grid(row=0, column=i, sticky="w")
         self.rows = k.frame(transport, height=1)
         self.rows.pack(fill="x")
-        k.button(transport, "Adicionar escalão", self.add_rule, "normal", "plus").pack(anchor="w", pady=8)
+        k.button(transport, "Adicionar escalão", self.add_rule, "normal", "plus").pack(anchor="w", pady=(10, 0))
         for rule in sorted(self.db.get_transport_rules(), key=lambda r: float(r.get("max", r.get("max_weight", 0)))):
             self.add_rule(rule.get("max", rule.get("max_weight")), rule["price"])
+
+        self.card.bind("<Configure>", self.layout, add="+")
+        self.select(tab)
 
         def values():
             return ([field.get() for field in self.entries.values()], [(a.get(), b.get()) for a, b in self.rules])
@@ -87,23 +115,81 @@ class Settings(Panel):
             or messagebox.askyesno("Alterações por guardar", "Descartar alterações às definições?", default="no")
         )
 
-    def panel(self, name, title):
-        panel = Scroll(self.tabs.tab(name), fg_color=k.PANEL, scrollbar_button_color=k.EDGE)
-        panel.pack(fill="both", expand=True, padx=10, pady=6)
-        k.label(panel, title, 17, k.INK, True).pack(anchor="w", pady=(9, 12))
-        return panel
+    def header(self, title):
+        self.configure(fg_color=k.BG, corner_radius=0, border_width=0)
+        bar = k.frame(self)
+        bar.pack(fill="x")
+        k.label(bar, title, 26, k.INK, True).pack(side="left")
+        k.button(bar, "Fechar", self.dismiss, "quiet", "close").pack(side="right")
 
-    def note(self, body, text):
-        k.label(body, text, 13, k.MUTED, wraplength=476, justify="left").pack(anchor="w", pady=9)
+    def destroy(self):
+        if self.app.panel is self and self.app.nav["settings"].winfo_exists():
+            self.app.highlight_nav(self.app.current_page_name, "settings")
+        super().destroy()
+
+    def select(self, name):
+        if self.active == name:
+            return
+        if self.active:
+            self.pages[self.active].pack_forget()
+        self.active = name
+        for key, (button, line, icon) in self.buttons.items():
+            color = k.ORANGE if key == name else k.MUTED
+            button.configure(text_color=color, image=k.icon(icon, color, 17))
+            line.configure(fg_color=color if key == name else k.BG)
+        self.pages[name].pack(fill="both", expand=True, padx=10, pady=(10, 0))
+
+    def fit(self, panel):
+        height = round(panel.winfo_height() / panel._get_widget_scaling())
+        if height > 1 and panel.cget("height") != height:
+            panel.configure(height=height)
+        if panel.winfo_height() > panel._parent_canvas.winfo_height() + 1:
+            panel._scrollbar.grid()
+        else:
+            panel._scrollbar.grid_remove()
+
+    def section(self, parent, title, note):
+        if parent.winfo_children():
+            k.frame(parent, k.EDGE, height=1).pack(fill="x", padx=16)
+        row = k.frame(parent)
+        row.pack(fill="x", padx=16, pady=22)
+        intro = k.frame(row)
+        k.label(intro, title, 17, k.INK, True).pack(anchor="w")
+        description = k.label(intro, note, 13, k.MUTED, wraplength=230, justify="left")
+        description.pack(anchor="w", pady=(7, 0))
+        fields = k.frame(row)
+        self.sections.append((intro, description, fields))
+        return fields
+
+    def layout(self, event):
+        compact = event.width / self._get_widget_scaling() < 810
+        if compact == self.compact:
+            return
+        self.compact = compact
+        for intro, description, fields in self.sections:
+            row = intro.master
+            row.grid_columnconfigure(0, minsize=0 if compact else 270, weight=int(compact))
+            row.grid_columnconfigure(1, weight=int(not compact))
+            description.configure(wraplength=494 if compact else 230)
+            intro.grid(row=0, column=0, sticky="nw", pady=(0, 12 if compact else 0))
+            fields.grid(row=int(compact), column=int(not compact), sticky="new")
+
+    def input(self, row):
+        field = k.field(row, width=80)
+        field.configure(height=40)
+        field.bind("<FocusIn>", lambda e, f=field: f.configure(border_color=k.ORANGE), add="+")
+        field.bind("<FocusOut>", lambda e, f=field: f.configure(border_color=k.EDGE), add="+")
+        return field
 
     def fields(self, parent, *pairs):
         row = k.frame(parent)
-        row.pack(fill="x", pady=6)
+        row.pack(fill="x", pady=(14 if len(parent.winfo_children()) > 1 else 0, 0))
         for i, (key, title) in enumerate(pairs):
-            row.grid_columnconfigure(i, weight=1, uniform="cols")
-            k.label(row, title, 12, k.MUTED, True).grid(row=0, column=i, sticky="w", padx=4, pady=(0, 5))
-            field = k.field(row, width=80)
-            field.grid(row=1, column=i, sticky="ew", padx=4)
+            row.grid_columnconfigure(i, weight=2 if key == "company_name" else 1, uniform="cols")
+            pad = (0, 14) if i < len(pairs) - 1 else 0
+            k.label(row, title, 13, k.INK, True).grid(row=0, column=i, sticky="w", padx=pad, pady=(0, 6))
+            field = self.input(row)
+            field.grid(row=1, column=i, sticky="ew", padx=pad)
             value = self.data[key]
             if key in prefs.RATES and key != "vat_rate":
                 try:
@@ -118,11 +204,11 @@ class Settings(Panel):
         row = k.frame(self.rows)
         row.pack(fill="x", pady=6)
         values = []
-        for title, initial in (("Até · kg", weight), ("Preço · €", price)):
-            k.label(row, title, 12, k.MUTED).pack(side="left", padx=6)
-            field = k.field(row, width=100)
+        row.grid_columnconfigure((0, 1), weight=1, uniform="limits")
+        for i, initial in enumerate((weight, price)):
+            field = self.input(row)
             field.insert(0, str(initial).replace(".", ","))
-            field.pack(side="left")
+            field.grid(row=0, column=i, sticky="ew", padx=(0, 14))
             values.append(field)
         self.rules.append(values)
 
@@ -132,7 +218,7 @@ class Settings(Panel):
             if not self.rules:
                 self.rows.configure(height=1)
 
-        k.button(row, "Remover", remove, "danger").pack(side="right", padx=5)
+        k.button(row, "Remover", remove, "danger", width=94).grid(row=0, column=2)
 
     def save(self):
         try:

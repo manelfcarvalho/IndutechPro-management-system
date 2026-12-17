@@ -80,13 +80,16 @@ class Panel(c.CTkFrame):
         self.split = None
         self.before_close = None
         self.owner = app.pages[app.current_page_name]
+        self.header(title)
+        self.arrange()
+        self.lift()
+        self.focus_set()
+
+    def header(self, title):
         bar = k.frame(self)
         bar.pack(fill="x", padx=15, pady=(10, 4))
         k.label(bar, title, 16, k.INK, True).pack(side="left")
         k.button(bar, "Fechar", self.dismiss, "quiet", "close").pack(side="right")
-        self.arrange()
-        self.lift()
-        self.focus_set()
 
     def arrange(self):
         available = self.app.container.winfo_width() / self._get_widget_scaling()
@@ -99,7 +102,9 @@ class Panel(c.CTkFrame):
             self.place_forget()
             self.configure(width=self.preferred)
             self.pack_propagate(False)
-            self.pack(side="right", fill="y", before=self.owner, padx=(12, 0))
+            # Scrollable pages pack their outer frame, not the inner scrolling widget.
+            owner = self.owner._parent_frame if isinstance(self.owner, Scroll) else self.owner
+            self.pack(side="right", fill="y", before=owner, padx=(12, 0))
         else:
             self.pack_forget()
             self.place(x=0, y=0, relwidth=1, relheight=1)

@@ -98,6 +98,16 @@ def icon(kind, color=MUTED, size=18):
         for x in (3, 13):
             for y in (3, 13):
                 box(x, y, x + 8, y + 8)
+    elif kind == "company":
+        box(4, 3, 16, 21)
+        path((16, 9), (21, 9), (21, 21), (16, 21))
+        for y in (7, 11, 15):
+            path((8, y), (12, y))
+    elif kind == "truck":
+        box(2, 5, 15, 17)
+        path((15, 9), (19, 9), (22, 13), (22, 17), (15, 17))
+        ring(7, 18, 2.5)
+        ring(18, 18, 2.5)
     elif kind == "stock":
         path((2, 7), (12, 2), (22, 7), (22, 17), (12, 22), (2, 17), (2, 7), (12, 12), (22, 7))
         path((12, 12), (12, 22))

@@ -171,10 +171,27 @@ def main():
                         return
                     client.destroy()
                     scroll_before = app.root.bind_all("<MouseWheel>")
-                    show_settings(app, "Tarifas")
+                    from ui import kit as k
+
+                    app.show_page("archive")
+                    show_settings(app)
                     win = app.settings_window
                     assert app.panel is win
-                    win.add_rule("10", "14,5")
+                    assert app.nav["settings"].cget("text_color") == k.ORANGE
+                    assert app.nav["archive"].cget("text_color") == k.MUTED
+
+                    def company():
+                        assert win.entries["company_name"].winfo_ismapped()
+                        capture("normal", "empresa")
+                        win.buttons["Transporte"][0].invoke()
+
+                    def transport():
+                        assert win.active == "Transporte"
+                        win.add_rule("10", "14,5")
+                        win.buttons["Tarifas"][0].invoke()
+
+                    app.root.after(220, company)
+                    app.root.after(430, transport)
 
                     def save_settings():
                         assert win.entries["vat_rate"].winfo_ismapped()
@@ -182,13 +199,14 @@ def main():
                         win.entries["vat_rate"].delete(0, "end")
                         win.entries["vat_rate"].insert(0, "15")
                         win.save()
+                        assert app.nav["archive"].cget("text_color") == k.ORANGE
                         assert app.root.bind_all("<MouseWheel>") == scroll_before
                         assert app.pages["service"].vat == 15
                         assert db.get_transport_rules()[-1] == {"max": 10, "price": 14.5}
                         completed.append("editors")
                         check_panels()
 
-                    app.root.after(500, save_settings)
+                    app.root.after(750, save_settings)
 
                 app.root.after(350, check_menu)
 
