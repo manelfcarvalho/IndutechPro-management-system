@@ -25,7 +25,6 @@ class ClientListPage(Listing):
         """Abre diálogo para adicionar/editar cliente"""
         is_edit = client is not None
         client_id = client.get("id") if client else None
-        self.current_edit_id = client_id
 
         # Criar janela de diálogo
         dialog = Dialog(self.app.root)
@@ -89,6 +88,8 @@ class ClientListPage(Listing):
         buttons_frame = create_action_footer(main_frame)
 
         def on_save():
+            if dialog.saving_record:
+                return
             name = name_entry.get().strip()
             phone = phone_entry.get().strip()
             nif = nif_entry.get().strip()
@@ -107,6 +108,7 @@ class ClientListPage(Listing):
 
             def callback(client_id, error):
                 if error:
+                    dialog.set_saving(False)
                     messagebox.showerror("Erro", f"Erro ao guardar cliente: {str(error)}")
                     return
 
@@ -114,6 +116,7 @@ class ClientListPage(Listing):
                 dialog.destroy()
                 self.refresh_data()
 
+            dialog.set_saving(True)
             run_db_operation(self.app.root, db_operation, callback)
 
         save_button = create_action_button(
@@ -127,10 +130,11 @@ class ClientListPage(Listing):
         cancel_button = create_action_button(
             buttons_frame,
             text="Cancelar",
-            command=dialog.destroy,
+            command=dialog.cancel_record,
             role="secondary",
             width=120,
         )
+        dialog.guard_save(save_button, cancel_button, name_entry, phone_entry, nif_entry, address_entry)
         apply_modern_style(dialog)
 
         # Centralizar diálogo

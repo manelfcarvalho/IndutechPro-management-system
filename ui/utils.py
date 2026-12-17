@@ -1,14 +1,13 @@
 """
 Utilitários para a interface de utilizador
-Inclui threading helpers, debouncer e loading overlay
+Operações em segundo plano e indicador de carregamento
 """
 
 import os
 import sys
-import threading
 from concurrent.futures import ThreadPoolExecutor
 import customtkinter as ctk
-from typing import Callable, Any, Optional
+from typing import Callable, Optional
 
 
 def get_base_path():
@@ -47,45 +46,6 @@ def resource_path(relative_path):
     """
     root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     return os.path.join(root, relative_path)
-
-
-class Debouncer:
-    """Classe para adiar execução de funções (debounce)"""
-    def __init__(self, func: Callable, master, delay: int = 300):
-        self.func = func
-        self.master = master
-        self.delay = delay
-        self.after_id: Optional[str] = None
-        self._lock = threading.Lock()  # Thread-safe debouncer
-    
-    def __call__(self, *args, **kwargs):
-        """Chama a função após delay, cancelando chamadas anteriores"""
-        try:
-            with self._lock:
-                if self.after_id:
-                    try:
-                        self.master.after_cancel(self.after_id)
-                    except:
-                        pass  # Ignorar se já foi cancelado
-                
-                # Agendar nova chamada
-                self.after_id = self.master.after(
-                    self.delay, 
-                    lambda: self._safe_call(*args, **kwargs)
-                )
-        except Exception:
-            # Se falhar, tentar chamar diretamente (fallback)
-            try:
-                self._safe_call(*args, **kwargs)
-            except:
-                pass
-    
-    def _safe_call(self, *args, **kwargs):
-        """Chama a função de forma segura com try/except"""
-        try:
-            self.func(*args, **kwargs)
-        except Exception:
-            pass  # Ignorar erros para não quebrar o event loop
 
 
 class BackgroundTasks:
@@ -252,18 +212,6 @@ class LoadingOverlay:
             # Ignorar erros ao esconder
             self._is_visible = False
     
-    def update_message(self, message: str):
-        """
-        Atualiza a mensagem do overlay
-        
-        Args:
-            message: Nova mensagem
-        """
-        if self.label and self._is_visible:
-            self.label.configure(text=message)
-            self.parent.update_idletasks()
-
-
 def run_db_operation_with_loading(
     root, 
     parent_widget, 

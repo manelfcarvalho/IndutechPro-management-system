@@ -14,6 +14,21 @@ def short_date(value):
 
 
 class Dialog(c.CTkToplevel):
+    saving_record = False
+
+    def guard_save(self, *controls):
+        self.save_controls = controls
+        self.protocol("WM_DELETE_WINDOW", self.cancel_record)
+
+    def cancel_record(self):
+        if not self.saving_record:
+            self.destroy()
+
+    def set_saving(self, saving):
+        self.saving_record = saving
+        for control in self.save_controls:
+            control.configure(state="disabled" if saving else "normal")
+
     def destroy(self):
         super().destroy()
         # CustomTkinter 5.2.2 removes the window callbacks but keeps its DPI key.

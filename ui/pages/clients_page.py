@@ -142,7 +142,6 @@ class ClientsPage(Listing):
             header_frame.grid_columnconfigure(2, weight=1, uniform="parts_cols")
 
             headers = ["Código", "Nome", "Quantidade"]
-            labels = []
             for i, header in enumerate(headers):
                 header_label = ctk.CTkLabel(
                     header_frame,
@@ -283,7 +282,7 @@ class ClientsPage(Listing):
         buttons_frame = create_action_footer(main_frame, pady=(12, 0))
 
         # Botão Editar Dados
-        edit_button = create_action_button(
+        create_action_button(
             buttons_frame,
             text="Editar Dados",
             command=lambda: self.open_edit_repair_window(repair.get('id'), popup),
@@ -292,7 +291,7 @@ class ClientsPage(Listing):
         )
 
         # Botão Fechar
-        close_button = create_action_button(
+        create_action_button(
             buttons_frame,
             text="Fechar",
             command=popup.destroy,

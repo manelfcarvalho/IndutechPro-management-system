@@ -26,7 +26,6 @@ class Listing(c.CTkFrame):
         self.pending = None
         self.mode = self.payment = None
         self.low = c.IntVar()
-        self.current_edit_id = None
         section = self.section
         title, subtitle = {
             "clients": ("Reparações", "Histórico, prazos e pagamentos"),

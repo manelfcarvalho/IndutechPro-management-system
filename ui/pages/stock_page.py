@@ -214,57 +214,43 @@ class StockPage(Listing):
             )
             units_label.grid(row=0, column=2, sticky="w", padx=(10, 0))
 
-            # Estado do componente selecionado
-            selected_component = {"id": None, "code": "", "name": "", "qty": 0}
+            selected = None
+            selected_term = None
+            generation = 0
+            timer = None
 
             def save_quantity():
+                if dialog.saving_record:
+                    return
+                if selected is None or selected_term != search_entry.get().strip():
+                    messagebox.showwarning("Stock", "Selecione o componente antes de guardar.", parent=dialog)
+                    return
                 try:
-                    qty_str = qty_entry.get().strip()
-                    if not qty_str:
-                        messagebox.showwarning("Atenção", "Por favor, insira uma quantidade!")
-                        return
-                    
-                    quantity_to_add = int(qty_str)
-                    if quantity_to_add == 0:
-                        messagebox.showwarning("Atenção", "A quantidade deve ser diferente de zero!")
-                        return
-                    
-                    if selected_component["id"] is None:
-                        messagebox.showwarning("Atenção", "Nenhum componente selecionado!")
-                        return
-                    
-                    if selected_component["qty"] + quantity_to_add < 0:
-                        messagebox.showwarning(
-                            "Atenção",
-                            f"Stock insuficiente. Stock atual: {selected_component['qty']}"
-                        )
-                        return
-                    
-                    component_id = selected_component["id"]
-                    
-                    def db_operation():
-                        return self.app.db_manager.add_stock_quantity(component_id, quantity_to_add)
-                    
-                    def callback(new_qty, error):
-                        if error:
-                            messagebox.showerror("Erro", f"Erro ao adicionar stock: {str(error)}")
-                        elif new_qty is not None:
-                            messagebox.showinfo(
-                                "Stock Atualizado",
-                                f"Stock atualizado com sucesso!\n\nNovo total: {new_qty}"
-                            )
-                            dialog.destroy()
-                            self.refresh_data(force=True)
-                        else:
-                            messagebox.showerror("Erro", "Erro ao adicionar stock!")
-                    
-                    run_db_operation(self.app.root, db_operation, callback)
-                    
+                    amount = int(qty_entry.get().strip())
                 except ValueError:
-                    messagebox.showerror("Erro", "Por favor, insira um número válido!")
-                except Exception as e:
-                    messagebox.showerror("Erro", f"Erro inesperado: {str(e)}")
-            
+                    amount = 0
+                if not amount:
+                    messagebox.showwarning("Stock", "Indique uma quantidade inteira diferente de zero.", parent=dialog)
+                    return
+                if selected["qty"] + amount < 0:
+                    messagebox.showwarning("Stock", f"Stock insuficiente. Stock atual: {selected['qty']}", parent=dialog)
+                    return
+                component_id = selected["id"]
+
+                def callback(new_qty, error):
+                    if error or new_qty is None:
+                        dialog.set_saving(False)
+                        messagebox.showerror("Stock", str(error or "Não foi possível atualizar o stock."), parent=dialog)
+                        return
+                    messagebox.showinfo("Stock atualizado", f"Novo total: {new_qty}", parent=dialog)
+                    dialog.destroy()
+                    self.refresh_data(force=True)
+
+                dialog.set_saving(True)
+                run_db_operation(
+                    self.app.root, lambda: self.app.db_manager.add_stock_quantity(component_id, amount), callback
+                )
+
             buttons_frame = create_action_footer(main_frame, padx=16, pady=(8, 16))
 
             save_button = create_action_button(
@@ -278,131 +264,97 @@ class StockPage(Listing):
             cancel_button = create_action_button(
                 buttons_frame,
                 text="Cancelar",
-                command=dialog.destroy,
+                command=dialog.cancel_record,
                 role="secondary",
                 width=120,
             )
 
-            # Permitir Enter para guardar rapidamente
-            dialog.bind("<Return>", lambda e: save_quantity())
+            dialog.guard_save(save_button, cancel_button, search_entry, qty_entry)
+            qty_entry.bind("<Return>", lambda event: save_quantity())
 
-            # Renderização de resultados
-            def render_results(components):
+            def clear_results():
                 for widget in results_scrollable.winfo_children():
                     widget.destroy()
 
-                if not components:
-                    no_data_label = ctk.CTkLabel(
-                        results_scrollable,
-                        text="Nenhum componente encontrado",
-                        font=ctk.CTkFont(size=14),
-                        text_color=["#666666", "#999999"]
-                    )
-                    no_data_label.pack(pady=20)
+            def select(comp, term):
+                nonlocal selected, selected_term
+                if dialog.saving_record or term != search_entry.get().strip():
                     return
+                selected, selected_term = comp, term
+                clear_results()
+                selected_info_label.configure(text=f"[{comp['code']}] {comp['name']} (Stock atual: {comp['qty']})")
+                quantity_frame.pack(fill="x", padx=16, pady=(5, 0))
+                qty_entry.delete(0, "end")
+                qty_entry.focus_set()
 
-                for comp in components:
-                    comp_id = comp.get("id")
-                    code = comp.get("code", "")
-                    name = comp.get("name", "")
-                    qty = comp.get("qty", 0)
-
-                    def on_select(local_comp=comp):
-                        selected_component["id"] = local_comp.get("id")
-                        selected_component["code"] = local_comp.get("code", "")
-                        selected_component["name"] = local_comp.get("name", "")
-                        selected_component["qty"] = local_comp.get("qty", 0)
-
-                        for widget in results_scrollable.winfo_children():
-                            widget.destroy()
-
-                        info_text = f"[{selected_component['code']}] {selected_component['name']} (Stock Atual: {selected_component['qty']})"
-                        selected_info_label.configure(text=info_text)
-                        quantity_frame.pack(fill="x", padx=16, pady=(5, 0))
-                        qty_entry.delete(0, "end")
-                        qty_entry.focus_set()
-
-                    create_list_item(
-                        results_scrollable,
-                        title=f"[{code}] {name}",
-                        subtitle=f"Stock atual: {qty}",
-                        command=lambda lc=comp: on_select(lc),
-                        action_text="Selecionar",
-                        action_command=lambda lc=comp: on_select(lc),
-                        action_role="success",
-                        action_width=100,
-                    )
-
-            def perform_search(term: str, limit: int = 5, auto_select_on_exact_code: bool = False):
-                term = term.strip()
+            def search(event=None, exact=False):
+                nonlocal generation, timer, selected
+                if dialog.saving_record or (event and event.keysym == "Return" and not exact):
+                    return
+                if timer is not None:
+                    dialog.after_cancel(timer)
+                    timer = None
+                generation += 1
+                request = generation
+                term = search_entry.get().strip()
+                selected = None
+                quantity_frame.pack_forget()
+                clear_results()
                 if not term:
-                    for widget in results_scrollable.winfo_children():
-                        widget.destroy()
-                    quantity_frame.pack_forget()
-                    selected_component["id"] = None
                     return
 
-                def db_operation():
-                    return self.app.db_manager.search_stock_smart(term, limit=limit)
-
-                def callback(components, error):
-                    if error:
-                        messagebox.showerror("Erro", f"Erro ao pesquisar componentes: {str(error)}")
+                def display(components, error):
+                    if not dialog.winfo_exists() or request != generation or term != search_entry.get().strip():
                         return
-
-                    if auto_select_on_exact_code and components:
-                        term_lower = term.lower().strip()
-                        exact_matches = [
-                            c for c in components
-                            if str(c.get("code", "")).lower().strip() == term_lower
-                        ]
-                        if len(exact_matches) == 1:
-                            comp = exact_matches[0]
-                            selected_component["id"] = comp.get("id")
-                            selected_component["code"] = comp.get("code", "")
-                            selected_component["name"] = comp.get("name", "")
-                            selected_component["qty"] = comp.get("qty", 0)
-
-                            for widget in results_scrollable.winfo_children():
-                                widget.destroy()
-
-                            info_text = f"[{selected_component['code']}] {selected_component['name']} (Stock Atual: {selected_component['qty']})"
-                            selected_info_label.configure(text=info_text)
-                            quantity_frame.pack(fill="x", padx=16, pady=(5, 0))
-                            qty_entry.delete(0, "end")
-                            qty_entry.focus_set()
+                    if error:
+                        messagebox.showerror("Stock", str(error), parent=dialog)
+                        return
+                    if exact:
+                        matches = [c for c in components if c["code"].strip().casefold() == term.casefold()]
+                        if len(matches) == 1:
+                            select(matches[0], term)
                             return
+                    if not components:
+                        ctk.CTkLabel(results_scrollable, text="Nenhum componente encontrado").pack(pady=20)
+                    for comp in components:
+                        def choose(item=comp):
+                            select(item, term)
 
-                    # Caso geral: renderizar top N resultados
-                    render_results(components)
+                        create_list_item(
+                            results_scrollable,
+                            title=f"[{comp['code']}] {comp['name']}",
+                            subtitle=f"Stock atual: {comp['qty']}",
+                            command=choose,
+                            action_text="Selecionar",
+                            action_command=choose,
+                            action_role="success",
+                            action_width=100,
+                        )
 
-                run_db_operation(self.app.root, db_operation, callback)
-
-            # Debounce interno para pesquisa
-            SEARCH_DELAY = 300
-            search_timer = {"id": None}
-
-            def on_search_key_release(event=None):
-                try:
-                    if search_timer["id"] is not None:
-                        dialog.after_cancel(search_timer["id"])
-                    term = search_entry.get()
-                    search_timer["id"] = dialog.after(
-                        SEARCH_DELAY,
-                        lambda: perform_search(term, limit=5, auto_select_on_exact_code=False)
+                def run():
+                    nonlocal timer
+                    timer = None
+                    run_db_operation(
+                        self.app.root,
+                        lambda: self.app.db_manager.search_stock_smart(term, limit=10 if exact else 5),
+                        display,
                     )
-                except Exception:
-                    pass
 
-            def on_search_return(event=None):
-                term = search_entry.get()
-                perform_search(term, limit=10, auto_select_on_exact_code=True)
+                if exact:
+                    run()
+                else:
+                    timer = dialog.after(300, run)
 
-            search_entry.bind("<KeyRelease>", on_search_key_release)
-            search_entry.bind("<Return>", on_search_return)
+            def stop_search(event):
+                if event.widget is dialog and timer is not None:
+                    dialog.after_cancel(timer)
+
+            dialog.bind("<Destroy>", stop_search, add="+")
+            search_entry.bind("<KeyRelease>", search)
+            search_entry.bind("<Return>", lambda event: search(event, exact=True))
             if initial:
-                search_entry.insert(0,initial["code"])
-                on_search_return()
+                search_entry.insert(0, initial["code"])
+                search(exact=True)
 
             # Botão fechar
             apply_modern_style(dialog)

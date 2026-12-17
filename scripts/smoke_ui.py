@@ -324,6 +324,65 @@ def main():
                 done(task(), None)
             assert db.get_component_by_id(6)["qty"] == part["qty"] + 1
 
+        def check_duplicate_submissions():
+            import customtkinter as ctk
+            from ui.theme import create_action_button
+
+            stock = app.pages["stock"]
+            part = db.get_component_by_id(5)
+            with (
+                patch("ui.pages.stock_page.create_action_button", wraps=create_action_button) as buttons,
+                patch("ui.pages.stock_page.run_db_operation") as run,
+                patch("tkinter.messagebox.showinfo"),
+            ):
+                stock.open_fast_restock_dialog(part)
+                _, query, display = run.call_args.args
+                display(query(), None)
+                run.reset_mock()
+                save = buttons.call_args_list[0].kwargs["command"]
+
+                def fields(widget):
+                    for child in widget.winfo_children():
+                        if isinstance(child, ctk.CTkEntry):
+                            yield child
+                        else:
+                            yield from fields(child)
+
+                search, qty = fields(buttons.call_args_list[0].args[0].winfo_toplevel())
+                qty.insert(0, "2")
+                original_term = search.get()
+                search.insert("end", "X")
+                with patch("tkinter.messagebox.showwarning") as warn:
+                    save()
+                    warn.assert_called_once()
+                run.assert_not_called()
+                search.delete(0, "end")
+                search.insert(0, original_term)
+                save()
+                run.assert_called_once()
+                with patch("tkinter.messagebox.showerror") as error:
+                    run.call_args.args[2](None, OSError("Teste"))
+                    error.assert_called_once()
+                run.reset_mock()
+                save()
+                save()
+                run.assert_called_once()
+                _, task, done = run.call_args.args
+                done(task(), None)
+                assert db.get_component_by_id(5)["qty"] == part["qty"] + 2
+            with (
+                patch("ui.pages.client_list_page.create_action_button", wraps=create_action_button) as buttons,
+                patch("ui.pages.client_list_page.run_db_operation") as run,
+                patch("tkinter.messagebox.showinfo"),
+            ):
+                app.pages["client_list"].open_client_dialog(db.get_client_by_id(1))
+                save = buttons.call_args_list[0].kwargs["command"]
+                save()
+                save()
+                run.assert_called_once()
+                _, task, done = run.call_args.args
+                done(task(), None)
+
         def advance():
             nonlocal wheel_after_pages
             case = next(cases, None)
@@ -334,6 +393,7 @@ def main():
                 check_draft(service)
                 check_late_lookup(service)
                 check_stock_entry(service)
+                check_duplicate_submissions()
                 service.client_name_entry.insert(0, "Rascunho")
                 assert service.save_draft()
                 service.client_name_entry.delete(0, "end")
