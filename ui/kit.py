@@ -6,6 +6,8 @@ from functools import lru_cache
 import customtkinter as c
 from PIL import Image, ImageDraw
 
+from ui.interaction import pointer
+
 BG = "#14161A"
 NAV = "#101215"
 PANEL = "#1D2025"
@@ -161,7 +163,19 @@ def icon(kind, color=MUTED, size=18):
     return c.CTkImage(image, image, size=(size, size))
 
 
-class _Button(c.CTkButton):
+class Button(c.CTkButton):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.sync_cursor()
+
+    def sync_cursor(self):
+        pointer(self, self.cget("state") != "disabled" and self.cget("command") is not None)
+
+    def configure(self, *args, **kwargs):
+        super().configure(*args, **kwargs)
+        if kwargs.keys() & {"state", "command", "image", "text"}:
+            self.sync_cursor()
+
     def destroy(self):
         # Cached CTkImage objects otherwise retain every button that used them.
         image = self.cget("image")
@@ -177,7 +191,7 @@ def button(parent, text, command, role="normal", symbol=None, width=0, **kw):
         "danger": ("#39252A", "#512A31", RED),
         "normal": (SOFT, HOVER, INK),
     }[role]
-    return _Button(
+    return Button(
         parent,
         text=text,
         command=command,
@@ -193,6 +207,12 @@ def button(parent, text, command, role="normal", symbol=None, width=0, **kw):
         compound="left",
         **kw,
     )
+
+
+def tab_cursors(tabs):
+    for button in tabs.winfo_children():
+        if isinstance(button, c.CTkButton):
+            pointer(button, button.cget("state") != "disabled")
 
 
 def menu(parent, items, command, width=140):
@@ -223,6 +243,7 @@ def menu(parent, items, command, width=140):
     def reset(event):
         control.configure(fg_color=SOFT, button_color=SOFT)
 
+    pointer(control)
     control.bind("<Enter>", highlight, add="+")
     control.bind("<Leave>", reset, add="+")
     return control

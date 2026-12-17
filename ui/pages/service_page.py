@@ -123,6 +123,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             unselected_hover_color=k.SOFT,
             text_color=k.INK,
         )
+        k.tab_cursors(self.steps)
         self.steps.pack(fill="x", padx=15, pady=(15, 10))
         self.forms = {
             name: Scroll(left, fg_color=k.PANEL, scrollbar_button_color=k.EDGE) for name in self.tabs

@@ -55,6 +55,7 @@ class Settings(Panel):
         self.tabs.pack(fill="both", expand=True, padx=19)
         for name in ("Empresa", "Tarifas", "Transporte"):
             self.tabs.add(name)
+        k.tab_cursors(self.tabs._segmented_button)
         self.tabs.set(tab)
         company = self.panel("Empresa", "Dados a incluir na folha de obra")
         self.fields(company, ("company_name", "Nome da empresa"), ("company_tax_id", "NIF"))

@@ -7,10 +7,9 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-import customtkinter as c
-
 from database import preferences, recovery
 from ui import kit as k
+from ui.panel import Scroll
 from ui.utils import run_db_operation, run_db_operation_with_loading
 
 
@@ -22,7 +21,7 @@ def size(n):
     return f"{n / 1048576:.2f} MiB".replace(".", ",")
 
 
-class Backups(c.CTkScrollableFrame):
+class Backups(Scroll):
     def __init__(self, parent, app):
         super().__init__(parent, fg_color=k.BG, corner_radius=0, scrollbar_button_color=k.EDGE)
         self.app, self.db = app, app.db_manager

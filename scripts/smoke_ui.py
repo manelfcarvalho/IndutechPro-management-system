@@ -3,6 +3,7 @@
 import os
 import gc
 import sqlite3
+import sys
 import threading
 import weakref
 from pathlib import Path
@@ -383,6 +384,36 @@ def main():
                 _, task, done = run.call_args.args
                 done(task(), None)
 
+        def check_interaction(page, name):
+            from ui.interaction import HAND
+
+            if name == "client_list":
+                grid = page.grid_view
+                assert str(page.previous._text_label.cget("cursor")) == "arrow"
+                assert str(page.next._text_label.cget("cursor")) == HAND
+                assert str(grid.head.cget("cursor")) == HAND
+                grid.body.event_generate("<Motion>", x=10, y=8)
+                assert str(grid.body.cget("cursor")) == HAND
+                grid.body.event_generate("<MouseWheel>", delta=-1 if sys.platform == "darwin" else -120, x=10, y=8)
+                assert grid.body.canvasy(0) > 0
+                grid.body.yview_moveto(0)
+                if app.root._touchpad_enabled:
+                    grid.body.event_generate("<TouchpadScroll>", delta=0xFFFF, x=10, y=8)
+                    assert grid.body.canvasy(0) == 1
+                    grid.body.event_generate("<TouchpadScroll>", delta=2 << 16, x=10, y=8)
+                    assert grid.body.canvasy(0) == 1
+                    grid.body.event_generate("<TouchpadScroll>", delta=1, x=10, y=8)
+                    assert grid.body.canvasy(0) == 0
+            elif name == "service" and app.root._touchpad_enabled:
+                assert str(page.steps._buttons_dict["Componentes"]._text_label.cget("cursor")) == HAND
+                canvas = page.forms["Identificação"]._parent_canvas
+                field = page.client_search_entry._entry
+                assert str(field.cget("cursor")) != HAND
+                field.event_generate("<TouchpadScroll>", delta=0xFFF0)
+                assert canvas.canvasy(0) == 16
+                field.event_generate("<TouchpadScroll>", delta=16)
+                assert canvas.canvasy(0) == 0
+
         def advance():
             nonlocal wheel_after_pages
             case = next(cases, None)
@@ -436,6 +467,8 @@ def main():
                 else:
                     assert {row[1] for row in page.records} == {"Automática", "Secundária"}
                     assert page.fields["backup_hours"].get() == "4"
+            if size == "860x560" and name in ("client_list", "service"):
+                app.root.after(490, lambda: check_interaction(page, name))
             completed.append(name)
             app.root.after(420, lambda: capture(size, name))
             app.root.after(530, advance)

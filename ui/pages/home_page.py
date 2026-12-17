@@ -8,6 +8,7 @@ import customtkinter as ctk
 
 from database.pricing import saved_pricing
 from ui import kit as k
+from ui.panel import Scroll
 from ui.theme import (
     BRAND,
     PRIMARY,
@@ -53,7 +54,7 @@ class HomePage(ctk.CTkFrame):
 
     def setup_ui(self):
         """Configura uma dashboard visual e leve."""
-        scrollable = ctk.CTkScrollableFrame(self, fg_color="transparent", corner_radius=0)
+        scrollable = Scroll(self, fg_color="transparent", corner_radius=0)
         scrollable.pack(fill="both", expand=True, padx=0, pady=0)
 
         main_container = ctk.CTkFrame(scrollable, fg_color="transparent")
@@ -72,7 +73,7 @@ class HomePage(ctk.CTkFrame):
         period_frame.pack(side="right")
 
         for key, label in self.PERIODS:
-            button = ctk.CTkButton(
+            button = k.Button(
                 period_frame,
                 text=label,
                 width=61,

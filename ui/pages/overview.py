@@ -46,7 +46,7 @@ class Overview(c.CTkFrame):
             value.pack(fill="x", padx=14, pady=(0, 12))
             self.stats.append(value)
             for item in (box, top, value):
-                item.configure(cursor="hand2")
+                k.pointer(item)
                 item.bind("<Button-1>", lambda e, o=options: app.browse(*o))
 
         self.middle = k.frame(self)
@@ -86,7 +86,7 @@ class Overview(c.CTkFrame):
             number.pack(side="right")
             self.legend.append(number)
             for widget in (row, desc, dot, number):
-                widget.configure(cursor="hand2")
+                k.pointer(widget)
                 widget.bind("<Button-1>", lambda e, s=stage: app.browse("clients", s))
 
         bottom = k.card(self)

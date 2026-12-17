@@ -1,9 +1,11 @@
 """Embedded record panels. Preserve list position and reuse the root window."""
 
+import sys
 import tkinter as tk
 from datetime import date
 import customtkinter as c
 from ui import kit as k
+from ui.interaction import enable_touchpad
 
 
 def short_date(value):
@@ -36,6 +38,23 @@ class Dialog(c.CTkToplevel):
 
 
 class Scroll(c.CTkScrollableFrame):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.precise = enable_touchpad(self._parent_frame, self.scroll_pixels)
+        if self.precise:
+            self._parent_canvas.configure(yscrollincrement=1)
+
+    def scroll_pixels(self, pixels, event):
+        if self._parent_canvas.yview() != (0.0, 1.0):
+            self._parent_canvas.yview_scroll(pixels, "units")
+
+    def _mouse_wheel_all(self, event):
+        if self.precise and sys.platform == "darwin" and not self._shift_pressed:
+            if self.check_if_master_is_canvas(event.widget):
+                self.scroll_pixels(-8 * event.delta, event)
+        else:
+            super()._mouse_wheel_all(event)
+
     # CTk's global wheel bindings otherwise retain destroyed panels.
     def bind_all(self, sequence=None, func=None, add=None):
         top = self.winfo_toplevel()

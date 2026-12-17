@@ -7,6 +7,7 @@ from tkinter import font as tkfont
 import customtkinter as c
 
 from ui import kit as k
+from ui.interaction import HAND, enable_touchpad
 
 # key, title, relative width, minimum available table width
 COLUMNS = {
@@ -114,25 +115,31 @@ class Grid(c.CTkFrame):
         self.body.bind("<Up>", lambda e: self.step(-1))
         self.body.bind("<Down>", lambda e: self.step(1))
         self.body.bind("<MouseWheel>", self.wheel)
+        enable_touchpad(self, self.scroll_pixels)
         for number, sign in [(4, -1), (5, 1)]:
             self.body.bind(f"<Button-{number}>", lambda e, d=sign: self.body.yview_scroll(d * self.rh, "units"))
         if sort:
-            self.head.configure(cursor="hand2")
+            self.head.configure(cursor=HAND)
             self.head.bind("<Button-1>", self.sort_at)
         self.message = "A carregar…"
 
     def show(self, rows, message="Sem resultados. Experimente outra pesquisa."):
         self.rows = rows
-        self.index = -1
+        self.select(-1)
         self.message = message
         self.body.yview_moveto(0)
         self.draw()
 
     def wheel(self, e):
         amount = e.delta if k.sys.platform == "darwin" else e.delta / 120
-        self.body.yview_scroll(-int(amount * 32), "units")
-        self.select(self.row(e))
+        self.scroll_pixels(-int(amount * 32), e)
         return "break"
+
+    def scroll_pixels(self, pixels, event):
+        if self.body.yview() != (0.0, 1.0):
+            self.body.yview_scroll(pixels, "units")
+        if event.widget is self.body:
+            self.select(self.row(event))
 
     def row(self, event):
         return int(self.body.canvasy(event.y) // self.rh)
@@ -145,7 +152,7 @@ class Grid(c.CTkFrame):
         self.body.itemconfigure(f"r{self.index}", fill=self.background(self.index))
         self.index = index
         self.body.itemconfigure(f"r{index}", fill=self.background(index) if self.is_marked(index) else "#292E36")
-        self.body.configure(cursor="hand2" if index >= 0 else "")
+        self.body.configure(cursor=HAND if index >= 0 else "")
 
     def is_marked(self, i):
         return 0 <= i < len(self.rows) and self.rows[i].get("id") == self.marked and self.marked is not None

@@ -61,7 +61,7 @@ def create_button(parent, text, command, role="primary", width=124, compact=Fals
     """Create a standard styled button without applying geometry management."""
     style = button_style(role, compact=compact)
     style.update(kwargs)
-    button = ctk.CTkButton(
+    button = kit.Button(
         parent,
         text=text,
         command=command,
@@ -151,6 +151,10 @@ def create_list_item(
         def run_command(_event=None):
             command()
 
+        for surface in (item_frame, info_frame, title_label, subtitle_label):
+            if surface is not None:
+                kit.pointer(surface)
+        info_frame.bind("<Button-1>", run_command)
         item_frame.bind("<Button-1>", run_command)
         title_label.bind("<Button-1>", run_command)
         if subtitle_label is not None:
