@@ -29,7 +29,7 @@ class Listing(c.CTkFrame):
         section = self.section
         title, subtitle = {
             "clients": ("Reparações", "Histórico, prazos e pagamentos"),
-            "client_list": ("Clientes", "Contactos e histórico de obras"),
+            "client_list": ("Clientes", "Contactos e histórico de reparações"),
             "stock": ("Stock", "Componentes, fornecedores e movimentos"),
         }[section]
         top = k.heading(self, title, subtitle)
@@ -51,7 +51,7 @@ class Listing(c.CTkFrame):
         filters = k.frame(panel)
         filters.pack(fill="x", padx=14, pady=14)
         hint = {
-            "clients": "Cliente, equipamento, série ou #obra",
+            "clients": "Cliente, equipamento, série ou #reparação",
             "stock": "Código, componente ou fornecedor",
             "client_list": "Nome, telefone ou NIF",
         }[section]
@@ -94,6 +94,7 @@ class Listing(c.CTkFrame):
         self.next.pack(side="right")
         self.previous = k.button(footer, "Anterior", lambda: self.move(-1), "quiet")
         self.previous.pack(side="right", padx=6)
+        self.displayed_query = None
         self.grid_view = Grid(panel, section, self.open_record, self.filtered, self.quick)
         self.grid_view.pack(fill="both", expand=True, padx=2, pady=(0, 2))
 
@@ -283,7 +284,10 @@ class Listing(c.CTkFrame):
                 messagebox.showerror("Consulta", str(error))
                 return
             rows, n, self.offset = data
-            self.grid_view.show(rows)
+            # Reuse the canvas and its scroll position only for an identical view.
+            if force or not rows or q != self.displayed_query or rows != self.grid_view.rows:
+                self.grid_view.show(rows)
+                self.displayed_query = q
             self.counter.configure(
                 text=f"{self.offset + 1} – {self.offset + len(rows)} de {n}" if n else "0 resultados"
             )
@@ -320,7 +324,7 @@ class Listing(c.CTkFrame):
     def pay(self, row):
         paid = row["payment_status"] == "Pago"
         prompt = "Voltar a marcar como pendente" if paid else "Confirmar pagamento"
-        if messagebox.askyesno(prompt, f"{prompt} da obra #{row['id']} de {row['client']}?"):
+        if messagebox.askyesno(prompt, f"{prompt} da reparação #{row['id']} de {row['client']}?"):
             self.write(
                 lambda: self.app.db_manager.update_repair_payment_status(row["id"], "Pendente" if paid else "Pago", expected=row)
             )
@@ -338,7 +342,7 @@ class Listing(c.CTkFrame):
             return workshop.client_history(self, row)
         if not self.app.close_panel():
             return
-        win = Panel(self.app, "Ficha de obra" if self.section == "clients" else "Componente")
+        win = Panel(self.app, "Ficha de reparação" if self.section == "clients" else "Componente")
         self.grid_view.mark(row["id"])
         win.owner_grid = self.grid_view
         content = k.frame(win)
@@ -376,6 +380,8 @@ class Listing(c.CTkFrame):
             info("Equipamento", f"{row['problem_summary']}   ·   {row.get('device_imei') or 'Sem número de série'}")
             info("Descrição", row["description"])
             info("Valor líquido", f"{k.money(row['total'])}   ·   {row['payment_status']}")
+            if row.get("invoice_ref"):
+                info("Fatura", row["invoice_ref"])
             info("Contacto", row.get("phone"))
             info("Entrega prevista", short_date(row.get("due_date")))
             info("Garantia até", short_date(row.get("warranty_until")))
@@ -387,7 +393,7 @@ class Listing(c.CTkFrame):
             action(
                 1, "Marcar pendente" if row["payment_status"] == "Pago" else "Registar pagamento", lambda: self.pay(row)
             )
-            action(2, "Editar obra", lambda: self.open_edit_repair_window(row["id"]))
+            action(2, "Editar reparação", lambda: self.open_edit_repair_window(row["id"]))
             action(3, "Guardar PDF", lambda: self.generate_pdf(row), "main")
             action(4, "Prazos e notas", lambda: workshop.job(self, row))
             action(5, "Ficha completa", lambda: self.show_repair_details(row))
@@ -396,7 +402,7 @@ class Listing(c.CTkFrame):
 
             if serial_key(row.get("device_imei")):
                 action(7, "Histórico do equipamento", lambda: show_equipment(self.app, row["device_imei"]))
-            action(6, "Eliminar obra", lambda: self.safe_delete(row), "danger")
+            action(6, "Eliminar reparação", lambda: self.safe_delete(row), "danger")
         else:
             info("Referência", row["code"])
             info("Existências", f"{row['qty']} unidades   ·   Mínimo {row['minimum']}")

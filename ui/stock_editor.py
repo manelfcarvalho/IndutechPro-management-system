@@ -33,13 +33,15 @@ def open_editor(page, component_id=None):
 
 
 class StockEditor(Dialog):
-    def __init__(self, page, row, margin):
-        super().__init__(page.app.root, fg_color=k.BG)
+    def __init__(self, page, row, margin, *, search="", on_created=None):
+        parent = page.winfo_toplevel() if on_created else page.app.root
+        super().__init__(parent, fg_color=k.BG)
+        self.on_created = on_created
         self.page, self.original, self.db = page, row, page.app.db_manager
         self.entries = {}
         self.pdf = None
         self.saving = False
-        self.transient(page.app.root)
+        self.transient(parent)
         self.geometry(f"785x{min(615, self.winfo_screenheight() - 90)}")
         self.minsize(690, 475)
         self.protocol("WM_DELETE_WINDOW", self.cancel)
@@ -90,6 +92,10 @@ class StockEditor(Dialog):
         if self.path:
             self.view.pack(side="left", padx=5)
         defaults = {"qty": 0, "minimum": 5, "price": 0, "preco_compra": 0, **(row or {}), "margin": margin}
+        if on_created:
+            defaults["name" if " " in search else "code"] = search
+            defaults["qty"] = 1
+            self.save_button.configure(text="Criar e adicionar à reparação")
         for key, entry in self.entries.items():
             value = defaults.get(key)
             if key in ("price", "preco_compra"):
@@ -112,6 +118,9 @@ class StockEditor(Dialog):
             elif key in ("qty", "minimum", "price"):
                 entry.bind("<KeyRelease>", lambda e: self.preview())
         self.preview()
+        if on_created:
+            self.grab_set()
+            self.after(120, self.entries["name" if defaults.get("code") else "code"].focus_set)
 
     def fields(self, parent, *spec):
         row = k.frame(parent)
@@ -184,6 +193,9 @@ class StockEditor(Dialog):
     def cancel(self):
         if not self.saving:
             self.destroy()
+            if self.on_created:
+                self.page.stock_editor = None
+                self.page.search_entry.focus_set()
 
     def submit(self):
         if self.saving:
@@ -194,6 +206,10 @@ class StockEditor(Dialog):
             data = stock_form.values(fields, self.original)
         except (ValueError, ArithmeticError) as exc:
             return messagebox.showwarning("Verificar componente", str(exc), parent=self)
+        if self.on_created and not data["qty"]:
+            return messagebox.showwarning(
+                "Stock em falta", "Indique quantas unidades chegaram para usar uma na reparação.", parent=self
+            )
         if self.original and self.original["qty"] != data["qty"]:
             if not messagebox.askyesno(
                 "Corrigir stock",
@@ -212,7 +228,11 @@ class StockEditor(Dialog):
                 messagebox.showerror("Guardar componente", str(error), parent=self)
                 return
             self.destroy()
-            self.page.refresh_data(force=True)
+            if self.on_created:
+                self.page.stock_editor = None
+                self.on_created(dict(data, id=key))
+            else:
+                self.page.refresh_data(force=True)
 
         run_db_operation(self.page.app.root, lambda: stock_form.save(self.db, fields, self.original, pdf), finish)
 

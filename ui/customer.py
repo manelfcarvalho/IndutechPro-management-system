@@ -66,7 +66,7 @@ def client_history(page, client):
     cards.pack(fill="x", pady=(0, 12))
     stats = []
     for i, (name, color) in enumerate(
-        [("Obras", k.INK), ("Recebido · sem IVA", k.GREEN), ("Por receber · sem IVA", k.GOLD)]
+        [("Reparações", k.INK), ("Recebido · sem IVA", k.GREEN), ("Por receber · sem IVA", k.GOLD)]
     ):
         cards.grid_columnconfigure(i, weight=1, uniform="stats")
         box = k.card(cards)
@@ -80,7 +80,7 @@ def client_history(page, client):
     head = k.frame(panel)
     head.pack(fill="x", padx=12, pady=10)
     k.label(head, "Histórico", 16, k.INK, True).pack(side="left")
-    mode = k.menu(head, ["Todas as obras", "Pago", "Pendente"], lambda _: load(0), 156)
+    mode = k.menu(head, ["Todas as reparações", "Pago", "Pendente"], lambda _: load(0), 185)
     mode.pack(side="right")
     k.label(head, "Clique para alterar o pagamento.", 12, k.MUTED).pack(side="right", padx=8)
     offset = generation = 0
@@ -96,7 +96,7 @@ def client_history(page, client):
         new = "Pendente" if old == "Pago" else "Pago"
         prompt = "Voltar a marcar como pendente" if old == "Pago" else "Registar pagamento"
         if messagebox.askyesno(
-            prompt, f"{prompt} da obra #{row['id']}?\nValor sem IVA   {k.money(row['total'])}", parent=win
+            prompt, f"{prompt} da reparação #{row['id']}?\nValor sem IVA   {k.money(row['total'])}", parent=win
         ):
             busy = True
 
@@ -128,7 +128,7 @@ def client_history(page, client):
             if not win.winfo_exists():
                 return
             if error or not result[0]:
-                return messagebox.showwarning("Obra", str(error or "Obra indisponível."))
+                return messagebox.showwarning("Reparação", str(error or "Reparação indisponível."))
             app.open_result("clients", result[0][0])
 
         run_db_operation(app.root, lambda: read(db, Query("clients", "#" + str(row["id"]))), ready)
@@ -154,8 +154,8 @@ def client_history(page, client):
             (total, paid, due), rows, count, offset = data
             for label, value in zip(stats, (str(total), k.money(paid), k.money(due))):
                 label.configure(text=value)
-            table.show(rows, "Sem obras para este filtro.")
-            position.configure(text=f"{offset + 1} – {offset + len(rows)} de {count}" if rows else "0 obras")
+            table.show(rows, "Sem reparações para este filtro.")
+            position.configure(text=f"{offset + 1} – {offset + len(rows)} de {count}" if rows else "0 reparações")
             previous.configure(state="normal" if offset else "disabled")
             following.configure(state="normal" if offset + len(rows) < count else "disabled")
 

@@ -9,6 +9,14 @@ from ui.utils import run_db_operation
 from ui.customer import client_history as client_history
 
 
+def movement_label(reason):
+    # Preserve the original audit trail in the database.
+    for prefix in ("Obra #", "Edição da obra #", "Reposição da obra #"):
+        if reason.startswith(prefix) and reason[len(prefix):].isdigit():
+            return reason.replace("Obra", "Reparação").replace("obra", "reparação")
+    return reason
+
+
 def window(page, title, size="740x530"):
     win = Dialog(page)
     win.title(title)
@@ -26,15 +34,25 @@ def job(page, repair):
     app = page.app
     if not app.close_panel():
         return
-    win = Panel(app, f"Prazos e notas · Obra #{repair['id']}")
+    win = Panel(app, f"Prazos e notas · Reparação #{repair['id']}")
+    dates = k.frame(win)
+    dates.pack(fill="x", padx=12, pady=(8, 0))
     fields = []
-    for key, title in [("due_date", "Entrega prevista"), ("warranty_until", "Garantia até")]:
-        k.label(win, title + " · DD/MM/AAAA", 12, k.MUTED).pack(anchor="w", padx=16, pady=(8, 3))
-        field = k.field(win)
+    for i, (key, title) in enumerate((("due_date", "Entrega prevista"), ("warranty_until", "Garantia até"))):
+        dates.grid_columnconfigure(i, weight=1, uniform="dates")
+        k.label(dates, title, 12, k.MUTED).grid(row=0, column=i, sticky="w", padx=4, pady=(0, 3))
+        field = k.field(dates, "DD/MM/AAAA")
         if repair.get(key):
             field.insert(0, short_date(repair[key]))
-        field.pack(fill="x", padx=16)
+        field.grid(row=1, column=i, sticky="ew", padx=4)
         fields.append(field)
+    k.label(win, "Associar fatura", 13, k.INK, True).pack(anchor="w", padx=16, pady=(14, 4))
+    win.invoice = k.field(win, "Ex. FT 2026/00123")
+    if repair.get("invoice_ref"):
+        win.invoice.insert(0, repair["invoice_ref"])
+    win.invoice.pack(fill="x", padx=16)
+    k.label(win, "Opcional. A referência aparece no PDF.", 12, k.MUTED).pack(anchor="w", padx=16, pady=(3, 0))
+    fields.append(win.invoice)
     k.label(win, "Notas técnicas internas · excluídas do PDF", 13, k.INK, True).pack(anchor="w", padx=16, pady=(15, 5))
     notes = ctk.CTkTextbox(win, fg_color=k.FIELD, text_color=k.INK, font=k.font(), wrap="word")
     notes.insert("1.0", repair.get("technical_notes") or "")
@@ -45,23 +63,24 @@ def job(page, repair):
     initial = values()
     win.before_close = lambda: (
         values() == initial
-        or messagebox.askyesno("Alterações por guardar", "Descartar alterações aos prazos e notas?", default="no")
+        or messagebox.askyesno("Alterações por guardar", "Descartar as alterações desta ficha?", default="no")
     )
 
     def save():
-        a, b, text = values()
+        a, b, invoice, text = values()
         try:
             due, warranty = [datetime.strptime(raw, "%d/%m/%Y").date().isoformat() if raw else None for raw in (a, b)]
         except ValueError:
             return messagebox.showwarning("Data inválida", "Use DD/MM/AAAA ou deixe o campo vazio.")
         try:
-            save_details(app.db_manager, repair, text, due, warranty)
+            save_details(app.db_manager, repair, text, due, warranty, invoice)
         except Exception as error:
             return messagebox.showerror("Prazos e notas", str(error))
         win.destroy()
         page.refresh_data()
 
-    k.button(win, "Guardar alterações", save, "main", "check").pack(side="bottom", pady=14, padx=16, anchor="e")
+    win.save_button = k.button(win, "Guardar alterações", save, "main", "check")
+    win.save_button.pack(side="bottom", pady=14, padx=16, anchor="e")
     notes.pack(fill="both", expand=True, padx=16)
     return win
 
@@ -230,7 +249,7 @@ def inventory(page, initial=None):
             log.insert(
                 "end",
                 "".join(
-                    f"{short_date(r['created'])} {r['created'][11:16]}    {r['reason']}    {r['delta']:+d}    Saldo {r['balance']}\n"
+                    f"{short_date(r['created'])} {r['created'][11:16]}    {movement_label(r['reason'])}    {r['delta']:+d}    Saldo {r['balance']}\n"
                     for r in rows[:100]
                 ),
             )

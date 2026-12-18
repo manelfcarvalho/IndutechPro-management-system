@@ -1,4 +1,4 @@
-"""Cálculo comum à obra e ao documento. Os valores SQLite são líquidos."""
+"""Cálculo comum à reparação e ao documento. Os valores SQLite são líquidos."""
 
 import json
 from decimal import ROUND_HALF_UP, Decimal
@@ -65,7 +65,7 @@ def saved_pricing(row):
 
 
 def freeze(db, conn, repair_id, expected_vat=None):
-    """Guardar a composição do orçamento na mesma transação que a obra."""
+    """Guardar a composição do orçamento na mesma transação que a reparação."""
     row = dict(conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone())
     parts = []
     for ref, qty in db._parse_used_parts(row["used_parts"] or ""):

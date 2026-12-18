@@ -19,7 +19,7 @@ from ui.utils import run_db_operation
 
 class ServiceDialogs:
     def open_quick_stock_entry(self, component: dict):
-        """Permite adicionar stock a um componente sem sair da folha de obra."""
+        """Permite adicionar stock a um componente sem sair da folha de reparação."""
         if component.get("id") is None:
             messagebox.showerror("Erro", "Componente invalido. Verifique os dados do stock.")
             return
@@ -45,7 +45,7 @@ class ServiceDialogs:
 
         subtitle_label = ctk.CTkLabel(
             main_frame,
-            text="Atualizar quantidade antes de usar na folha de obra.",
+            text="Atualizar quantidade antes de usar na folha de reparação.",
             font=ctk.CTkFont(size=12),
             text_color="#b8b8b8",
             anchor="w",

@@ -1,5 +1,5 @@
 """
-Folhas de obra em PDF
+Folhas de reparação em PDF
 Gera documentos profissionais usando reportlab
 """
 
@@ -118,7 +118,7 @@ def export_saved_job(db, selected, filename):
             (selected["id"], selected["client_id"]),
         ).fetchone()
     if row is None:
-        raise ValueError("A obra foi eliminada ou mudou de cliente. Volte a abrir a ficha.")
+        raise ValueError("A reparação foi eliminada ou mudou de cliente. Volte a abrir a ficha.")
     job = dict(row)
     if not job.get("pricing"):
         job["electricity_rate"] = float(db.get_setting("electricity_rate", "0.50"))
@@ -126,7 +126,7 @@ def export_saved_job(db, selected, filename):
     with TemporaryDirectory(dir=target.parent) as folder:
         temp = Path(folder) / "folha.pdf"
         if not generate_repair_pdf(job, str(temp), db_manager=db):
-            raise OSError("Não foi possível gerar a folha de obra.")
+            raise OSError("Não foi possível gerar a folha de reparação.")
         temp.replace(target)
     return target
 
@@ -144,7 +144,7 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
     net, tax, gross = totals(net, vat=vat)
     legacy_note = None
     if not row.get("pricing"):
-        legacy_note = "Preços unitários indicativos. Prevalece o líquido registado na obra."
+        legacy_note = "Preços unitários indicativos. Prevalece o líquido registado na reparação."
         if items:
             difference = money(net - totals(*(item["total"] or 0 for item in items))[0])
             complete = all(item["price"] is not None for item in items)
@@ -152,7 +152,7 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
             if complete and difference and abs(raw - float(row["total"])) < 0.000001:
                 legacy_note = f"Preços indicativos. Ajuste de arredondamento no subtotal: {difference:+.2f} €."
             elif not complete or difference:
-                legacy_note = "Preços por linha indisponíveis. O subtotal é o valor registado na obra."
+                legacy_note = "Preços por linha indisponíveis. O subtotal é o valor registado na reparação."
                 items = [dict(item, price=None, total=None) for item in items]
     ref = str(row.get("id", "—"))
     ink = "#18232F"
@@ -195,7 +195,7 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
         rightMargin=38,
         topMargin=104,
         bottomMargin=64,
-        title=f"Folha de obra #{ref}",
+        title=f"Folha de reparação #{ref}",
         author=company["company_name"],
     )
 
@@ -211,14 +211,14 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
             canvas.drawString(44, 753, "IndutechPro")
         canvas.setFillColor(colors.HexColor(ink))
         canvas.setFont("Helvetica-Bold", 16)
-        canvas.drawRightString(44 + width, 772, "FOLHA DE OBRA")
+        canvas.drawRightString(44 + width, 772, "FOLHA DE REPARAÇÃO")
         canvas.setFont("Helvetica", 11)
         canvas.drawRightString(44 + width, 752, f"#{ref}     /     {_date(row.get('date'))}")
         canvas.setStrokeColor(colors.HexColor(line_color))
         canvas.line(44, 51, 44 + width, 51)
         canvas.setFont("Helvetica", 8)
         canvas.setFillColor(colors.HexColor(muted))
-        canvas.drawString(44, 34, "IndutechPro    /    Folha de obra    /    Documento processado por computador")
+        canvas.drawString(44, 34, "IndutechPro    /    Folha de reparação    /    Documento processado por computador")
         canvas.drawRightString(44 + width, 34, f"#{ref}     ·     Pág. {doc.page}")
         canvas.restoreState()
 
@@ -302,6 +302,8 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
             continue
         if row.get(key):
             notes.append(para(label + "  " + _date(row[key]), 9, muted))
+    if row.get("invoice_ref"):
+        notes.extend([Spacer(1, 5), para("FATURA", 8, muted, True), para(row["invoice_ref"], 10, ink, True)])
     if legacy_note:
         notes.extend([Spacer(1, 6), para(legacy_note, 8, muted)])
     summary = grid(

@@ -5,6 +5,7 @@ import gc
 import sqlite3
 import sys
 import threading
+import time
 import weakref
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,8 +13,10 @@ from unittest.mock import patch
 
 
 def main():
+    entered = time.time_ns() // 1_000_000
     from database.db_manager import DatabaseManager
     from ui.app import IndutechproApp
+    from ui import kit as k
 
     with (
         TemporaryDirectory() as folder,
@@ -40,6 +43,21 @@ def main():
             app.root.after_idle(app.root.destroy)
 
         app.root.report_callback_exception = fail
+
+        if os.environ.get("INDUTECH_START_MS") and getattr(sys, "frozen", False):
+            started = int(os.environ["INDUTECH_START_MS"])
+
+            def record_startup():
+                if not getattr(app.pages.get("home"), "dashboard_data", None):
+                    app.root.after(10, record_startup)
+                    return
+                ready = time.time_ns() // 1_000_000
+                (Path(os.environ["RUNNER_TEMP"]) / "indutech-startup.txt").write_text(
+                    f"Startup (ms) - self-test entry: {entered - started}, demo overview: {ready - started}",
+                    encoding="utf-8",
+                )
+
+            app.root.after_idle(record_startup)
         cases = iter(
             (size, name)
             for size in ("860x560", "1150x760")
@@ -61,13 +79,53 @@ def main():
                     bbox=(x, y, x + root.winfo_width(), y + root.winfo_height()), xdisplay=os.environ["DISPLAY"]
                 ).save(out / f"{name}-{size}.png")
 
+        def check_new_component(service, code):
+            from types import SimpleNamespace
+
+            service.select_tab("Componentes")
+            app.root.update_idletasks()
+            before = list(service.selected_components)
+            description = service.description_text.get("1.0", "end-1c")
+            service.search_entry.insert(0, code)
+            with (
+                patch.object(service, "after", side_effect=lambda delay, fn: fn()),
+                patch("ui.pages.service_page.run_db_operation", side_effect=lambda root, task, done: done(task(), None)),
+                patch("tkinter.messagebox.askyesno", return_value=True) as ask,
+            ):
+                service.lookup("stock")
+                ask.assert_not_called()
+                service.lookup("stock", SimpleNamespace(keysym="Return"))
+                ask.assert_called_once()
+            form = service.stock_editor
+            assert form.entries["code"].get() == code
+            form.cancel()
+            assert service.selected_components == before and not db.get_component_by_code(code)
+            assert service.search_entry.get() == code
+            service.create_component(code)
+            form = service.stock_editor
+            form.entries["name"].insert(0, "Componente de teste")
+            for key, value in (("qty", "3"), ("price", "2")):
+                form.entries[key].delete(0, "end")
+                form.entries[key].insert(0, value)
+            with patch("ui.stock_editor.run_db_operation") as run:
+                form.submit()
+                form.submit()
+                run.assert_called_once()
+                _, task, done = run.call_args.args
+                done(task(), None)
+            item = db.get_component_by_code(code)
+            assert item["qty"] == 3 and service.selected_components == before + [(item["id"], 1)]
+            assert service.steps.get() == "Componentes" and not service.search_entry.get()
+            assert service.description_text.get("1.0", "end-1c") == description
+
         def confirm_saved():
             if app.pages["service"].saving:
                 app.root.after(70, confirm_saved)
                 return
             assert len(db.get_all_repairs()) == 33
             assert db.get_component_by_id(1)["qty"] == 1
-            assert db.get_repair_by_id(33)["total"] == 35
+            assert db.get_repair_by_id(33)["total"] == 37
+            assert db.get_component_by_code("NEW-REPAIR")["qty"] == 2
             assert app.current_page_name == "clients"
             assert app.pages["clients"].search_entry.get() == "#33"
             from ui.repair_editor import RepairEditor
@@ -87,11 +145,25 @@ def main():
                     app.root.after(70, check_editors)
                     return
                 editors.append(weakref.ref(editor.win))
-                capture("normal", "editar-obra", editor.win)
-                assert editor.reserved == {1: 1}
-                assert editor.total_value_label.cget("text") == "43,05 €"
+                capture("normal", "editar-reparacao", editor.win)
+                assert editor.reserved == {1: 1, db.get_component_by_code("NEW-REPAIR")["id"]: 1}
+                assert editor.total_value_label.cget("text") == "45,51 €"
+                for field in (editor.electricity_hours_entry, editor.package_weight_entry):
+                    field.delete(0, "end")
+                assert editor.signature() == editor.initial
+                original_hours = editor.hours_entry.get()
+                editor.hours_entry.delete(0, "end")
+                editor.hours_entry.insert(0, "6,0")
+                editor.update_total()
+                amounts, costs = editor.values()
+                assert costs["hours_worked"] == 6 and costs["electricity_hours"] == costs["package_weight"] == 0
+                assert editor.total_value_label.cget("text") == k.money(amounts[-1])
+                editor.hours_entry.delete(0, "end")
+                editor.hours_entry.insert(0, original_hours)
                 editor.description_text.insert("end", " revista")
-                editor.submit_repair()
+                check_new_component(editor, "EDIT-REPAIR")
+                with patch("tkinter.messagebox.askyesno", return_value=True):
+                    editor.submit_repair()
                 app.root.after(150, check_job)
 
             def check_job():
@@ -99,7 +171,9 @@ def main():
                     app.root.after(70, check_job)
                     return
                 assert db.get_component_by_id(1)["qty"] == 1
-                assert db.get_repair_by_id(33)["total"] == 35
+                assert db.get_repair_by_id(33)["total"] == 39
+                assert db.get_component_by_code("NEW-REPAIR")["qty"] == 2
+                assert db.get_component_by_code("EDIT-REPAIR")["qty"] == 2
                 app.pages["stock"].open_component_details(1)
                 app.root.after(450, check_stock)
 
@@ -171,7 +245,6 @@ def main():
                         return
                     client.destroy()
                     scroll_before = app.root.bind_all("<MouseWheel>")
-                    from ui import kit as k
 
                     app.show_page("archive")
                     show_settings(app)
@@ -181,6 +254,7 @@ def main():
                     assert app.nav["archive"].cget("text_color") == k.MUTED
 
                     def company():
+                        assert set(win.pages) == {"Empresa"}
                         assert win.entries["company_name"].winfo_ismapped()
                         capture("normal", "empresa")
                         win.buttons["Transporte"][0].invoke()
@@ -236,7 +310,7 @@ def main():
 
             def equipment():
                 service = app.pages["service"]
-                assert "3 obras" in service.device_button.cget("text")
+                assert "3 reparações" in service.device_button.cget("text")
                 service.open_equipment()
                 app.root.after(600, finish)
 
@@ -289,6 +363,17 @@ def main():
             app.root.after(100, gate.set)
 
         def check_draft(service):
+            assert "Custos" not in service.forms
+            before = service.values()
+            assert service.save_draft() and not db.get_setting("draft")
+            service.client_name_entry.insert(0, "Rascunho sem custos")
+            assert service.save_draft()
+            service.clear(confirm=False)
+            service.restore_draft()
+            assert service.client_name_entry.get() == "Rascunho sem custos"
+            service.client_name_entry.delete(0, "end")
+            service.select_tab("Custos")
+            assert service.values() == before
             service.hours_entry.delete(0, "end")
             service.hours_entry.insert(0, "2")
             with patch.object(db, "set_setting", return_value=False):
@@ -309,6 +394,24 @@ def main():
             with patch("tkinter.messagebox.askyesno", return_value=True):
                 service.clear()
             assert service.hours_entry.get() == "1" and not db.get_setting("draft")
+
+        def check_suggestion_refresh(service):
+            with (
+                patch.object(service, "after", side_effect=lambda delay, fn: fn()) as schedule,
+                patch("ui.pages.service_page.run_db_operation", side_effect=lambda root, task, done: done(task(), None)),
+            ):
+                service.lookup("stock")
+                assert schedule.call_args.args[0] == 0
+                first = service.results.winfo_children()
+                assert first
+                service.lookup("stock")
+                assert service.results.winfo_children() == first
+                part = service.stock_suggestions[0]
+                db.add_stock_quantity(part["id"], 1)
+                service.lookup("stock")
+                assert service.results.winfo_children() != first
+                assert service.components_cache[part["id"]]["qty"] == part["qty"] + 1
+                db.update_component_qty(part["id"], part["qty"])
 
         def check_late_lookup(service):
             from types import SimpleNamespace
@@ -449,6 +552,7 @@ def main():
                 service = app.pages["service"]
                 wheel_after_pages = app.root.bind_all("<MouseWheel>")
                 check_draft(service)
+                check_suggestion_refresh(service)
                 check_late_lookup(service)
                 check_stock_entry(service)
                 check_duplicate_submissions()
@@ -461,7 +565,13 @@ def main():
 
                 inventory(app.pages["stock"])
                 client_history(app.pages["client_list"], db.get_client_by_id(1))
-                job(app.pages["clients"], db.get_repair_by_id(1))
+                details = job(app.pages["clients"], db.get_repair_by_id(1))
+                details.invoice.insert(0, "FT 2026/0001-A")
+                app.root.update_idletasks()
+                capture("normal", "associar-fatura", details)
+                details.save_button.invoke()
+                details = job(app.pages["clients"], db.get_repair_by_id(1))
+                assert details.invoice.get() == "FT 2026/0001-A"
                 app.root.update_idletasks()
                 app.show_page("service")
                 service.select_client(db.get_client_by_id(1))
@@ -475,8 +585,9 @@ def main():
                 service.adjust(part, 1)
                 service.adjust(part, -1)
                 assert service.component_rows[1][0] is widget
+                check_new_component(service, "NEW-REPAIR")
                 service.select_tab("Custos")
-                assert service.values()[0][-1] == 43.05
+                assert service.values()[0][-1] == 45.51
                 with patch("tkinter.messagebox.askyesno", return_value=True):
                     service.submit_repair()
                 app.root.after(150, confirm_saved)

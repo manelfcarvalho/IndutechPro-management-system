@@ -22,7 +22,7 @@ COLUMNS = {
         ("needed", "Pedir", 10, 0),
     ],
     "history": [
-        ("id", "Obra", 11, 0),
+        ("id", "Reparação", 11, 0),
         ("date", "Entrada", 15, 0),
         ("problem_summary", "Equipamento", 22, 0),
         ("repair_status", "Progresso", 18, 0),
@@ -31,7 +31,7 @@ COLUMNS = {
         ("total", "Líquido", 13, 0),
     ],
     "clients": [
-        ("id", "Obra", 9, 0),
+        ("id", "Reparação", 9, 0),
         ("client", "Cliente", 24, 0),
         ("problem_summary", "Equipamento", 20, 740),
         ("repair_status", "Progresso", 18, 0),
@@ -72,7 +72,7 @@ def columns(section, width, hidden=()):
     result = []
     for key, title, weight, _ in active:
         w = (width - 55) * weight / total
-        result.append((key, title, x, w))
+        result.append((key, "N.º" if key == "id" and w < 94 else title, x, w))
         x += w
     return result
 

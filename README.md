@@ -1,6 +1,6 @@
 # Indutechpro
 
-Aplicacao desktop para gestao de reparacoes, clientes, stock, folha de obra/PDF, importacao/exportacao Excel e cópias de segurança locais com segunda pasta opcional.
+Aplicacao desktop para gestao de reparacoes, clientes, stock, folha de reparação/PDF, importacao/exportacao Excel e cópias de segurança locais com segunda pasta opcional.
 
 O projeto foi organizado para uso real em empresa: o codigo pode evoluir sem obrigar a recriar a base de dados ja existente.
 
@@ -9,9 +9,9 @@ O projeto foi organizado para uso real em empresa: o codigo pode evoluir sem obr
 
 No macOS, abre o Terminal na pasta do projeto e executa `./demo.command`. O lançador procura um Python com Tk e as dependências da aplicação. Também pode usar `uv` se estiver instalado.
 
-Na aplicação, usa **⌘K** para procurar em toda a empresa, **⌘F** para filtrar a lista atual e **⌘N** para iniciar uma reparação. No Windows, usa **Ctrl** em vez de **⌘**. A visão geral permite abrir diretamente as obras em atraso, os pagamentos pendentes (valores sem IVA) e os componentes a encomendar.
+Na aplicação, usa **⌘K** para procurar em toda a empresa, **⌘F** para filtrar a lista atual e **⌘N** para iniciar uma reparação. No Windows, usa **Ctrl** em vez de **⌘**. A visão geral permite abrir diretamente as reparações em atraso, os pagamentos pendentes (valores sem IVA) e os componentes a encomendar.
 
-Com as dependências instaladas, executar `python main.py --demo` no Mac ou `.\Indutechpro.exe --demo` em PowerShell no Windows. A sessão descartável usa 32 obras fictícias. Na instalação existente, manter o executável ao lado da pasta `database`.
+Com as dependências instaladas, executar `python main.py --demo` no Mac ou `.\Indutechpro.exe --demo` em PowerShell no Windows. A sessão descartável usa 32 reparações fictícias. Na instalação existente, manter o executável ao lado da pasta `database`.
 
 Ver [instalação, cópias, funcionalidades e atualizações assinadas](docs/OPERATIONS.md) e [instruções para desenvolvimento](AGENTS.md). A [CI](.github/workflows/ci.yml) testa Python 3.11 e 3.12 em Linux e valida também o executável Windows x64.
 
@@ -134,7 +134,7 @@ Isto nao apaga a base de dados, backups, assets nem executaveis.
 - Gestao de stock e componentes
 - Registo de reparacoes
 - Estados de reparacao e pagamento
-- Calculo de mao de obra, eletricidade, transporte e testes
+- Cálculo de mão de obra, eletricidade, transporte e testes
 - Geracao de PDF
 - Importacao/exportacao Excel
 - Backups automaticos da base de dados

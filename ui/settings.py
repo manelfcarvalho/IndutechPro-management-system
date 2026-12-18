@@ -31,6 +31,9 @@ def show_settings(app, tab="Empresa", source=None):
 
 
 class Settings(Panel):
+    # Keep the action bar steady when switching between short forms.
+    MIN_FORM_HEIGHT = 300
+
     def __init__(self, app, tab, source):
         super().__init__(app, "Definições da empresa", 665)
         self.app, self.db, self.source = app, app.db_manager, source
@@ -62,14 +65,29 @@ class Settings(Panel):
         k.button(footer, "Guardar definições", self.save, "main", "check", width=172).pack(side="right")
         k.button(footer, "Cancelar", self.dismiss, "normal", width=102).pack(side="right", padx=10)
         k.frame(self.card, k.EDGE, height=1).pack(side="bottom", fill="x", padx=1)
-        for name in self.buttons:
-            body = Scroll(self.card, fg_color=k.PANEL, corner_radius=0, scrollbar_button_color=k.EDGE)
-            body.bind("<Configure>", lambda e, panel=body: self.fit(panel), add="+")
-            body._parent_canvas.bind("<Configure>", lambda e, panel=body: self.fit(panel), add="+")
-            self.pages[name] = body
+        self.body = Scroll(
+            self.card, height=self.MIN_FORM_HEIGHT, fg_color=k.PANEL, corner_radius=0, scrollbar_button_color=k.EDGE
+        )
+        self.body.bind("<Configure>", self.fit, add="+")
+        self.body._parent_canvas.bind("<Configure>", self.fit, add="+")
+        self.body.pack(fill="both", expand=True, padx=10, pady=(10, 0))
+        self.original_fields = {}
+        self.original_rules = []
+        self.card.bind("<Configure>", self.layout, add="+")
+        self.select(tab)
+        self.before_close = lambda: (
+            (self.field_values() == self.original_fields and self.rule_values() == self.original_rules)
+            or messagebox.askyesno("Alterações por guardar", "Descartar alterações às definições?", default="no")
+        )
 
-        company = self.pages["Empresa"]
-        identity = self.section(company, "Identificação", "O nome e o NIF aparecem no cabeçalho da folha de obra.")
+    def field_values(self):
+        return {key: entry.get() for key, entry in self.entries.items()}
+
+    def rule_values(self):
+        return [(a.get(), b.get()) for a, b in self.rules]
+
+    def build_company(self, company):
+        identity = self.section(company, "Identificação", "O nome e o NIF aparecem no cabeçalho da folha de reparação.")
         self.fields(identity, ("company_name", "Nome da empresa"), ("company_tax_id", "NIF"))
         contact = self.section(
             company, "Contactos", "As reimpressões usam os contactos atuais. Os campos em branco não aparecem no PDF."
@@ -77,17 +95,18 @@ class Settings(Panel):
         self.fields(contact, ("company_address", "Morada"))
         self.fields(contact, ("company_contact", "Telefone e e-mail"))
 
-        rates = self.pages["Tarifas"]
+    def build_rates(self, rates):
         work = self.section(
-            rates, "Mão de obra", "Preços sem IVA para novas obras e orçamentos recalculados com confirmação."
+            rates, "Mão de obra", "Preços sem IVA para novas reparações e orçamentos recalculados com confirmação."
         )
         self.fields(work, ("labor_rate_1", "Mão de obra 1 · €/h"), ("labor_rate_2", "Mão de obra 2 · €/h"))
         self.fields(work, ("placas_price", "Placa · €/un."), ("test_hourly_rate", "Testes · €/h"))
-        other = self.section(rates, "Eletricidade e IVA", "O IVA aplica-se ao valor líquido da obra.")
+        other = self.section(rates, "Eletricidade e IVA", "O IVA aplica-se ao valor líquido da reparação.")
         self.fields(other, ("electricity_rate", "Eletricidade · €/h"), ("vat_rate", "IVA · %"))
 
+    def build_transport(self, body):
         transport = self.section(
-            self.pages["Transporte"],
+            body,
             "Escalões de transporte",
             "Indique os pesos máximos por ordem crescente. Acima do último limite aplica-se o último preço. Sem escalões, o transporte é gratuito.",
         )
@@ -103,17 +122,13 @@ class Settings(Panel):
         for rule in sorted(self.db.get_transport_rules(), key=lambda r: float(r.get("max", r.get("max_weight", 0)))):
             self.add_rule(rule.get("max", rule.get("max_weight")), rule["price"])
 
-        self.card.bind("<Configure>", self.layout, add="+")
-        self.select(tab)
+        self.original_rules = self.rule_values()
 
-        def values():
-            return ([field.get() for field in self.entries.values()], [(a.get(), b.get()) for a, b in self.rules])
-
-        initial = values()
-        self.before_close = lambda: (
-            values() == initial
-            or messagebox.askyesno("Alterações por guardar", "Descartar alterações às definições?", default="no")
-        )
+    def build_page(self, name):
+        body = k.frame(self.body)
+        self.pages[name] = body
+        build = {"Empresa": self.build_company, "Tarifas": self.build_rates, "Transporte": self.build_transport}
+        build[name](body)
 
     def header(self, title):
         self.configure(fg_color=k.BG, corner_radius=0, border_width=0)
@@ -126,10 +141,14 @@ class Settings(Panel):
         if self.app.panel is self and self.app.nav["settings"].winfo_exists():
             self.app.highlight_nav(self.app.current_page_name, "settings")
         super().destroy()
+        if getattr(self.app, "settings_window", None) is self:
+            self.app.settings_window = None
 
     def select(self, name):
         if self.active == name:
             return
+        if name not in self.pages:
+            self.build_page(name)
         if self.active:
             self.pages[self.active].pack_forget()
         self.active = name
@@ -137,16 +156,20 @@ class Settings(Panel):
             color = k.ORANGE if key == name else k.MUTED
             button.configure(text_color=color, image=k.icon(icon, color, 17))
             line.configure(fg_color=color if key == name else k.BG)
-        self.pages[name].pack(fill="both", expand=True, padx=10, pady=(10, 0))
+        self.pages[name].pack(fill="x")
+        self.body._parent_canvas.yview_moveto(0)
 
-    def fit(self, panel):
-        height = round(panel.winfo_height() / panel._get_widget_scaling())
-        if height > 1 and panel.cget("height") != height:
+    def fit(self, event):
+        panel = self.body
+        height = max(self.MIN_FORM_HEIGHT, round(panel.winfo_height() / panel._get_widget_scaling()))
+        if panel.cget("height") != height:
             panel.configure(height=height)
-        if panel.winfo_height() > panel._parent_canvas.winfo_height() + 1:
-            panel._scrollbar.grid()
-        else:
-            panel._scrollbar.grid_remove()
+        overflow = panel.winfo_height() > panel._parent_canvas.winfo_height() + 1
+        if overflow != bool(panel._scrollbar.winfo_manager()):
+            if overflow:
+                panel._scrollbar.grid()
+            else:
+                panel._scrollbar.grid_remove()
 
     def section(self, parent, title, note):
         if parent.winfo_children():
@@ -159,6 +182,8 @@ class Settings(Panel):
         description.pack(anchor="w", pady=(7, 0))
         fields = k.frame(row)
         self.sections.append((intro, description, fields))
+        if self.compact is not None:
+            self.arrange_section(intro, description, fields)
         return fields
 
     def layout(self, event):
@@ -166,13 +191,17 @@ class Settings(Panel):
         if compact == self.compact:
             return
         self.compact = compact
-        for intro, description, fields in self.sections:
-            row = intro.master
-            row.grid_columnconfigure(0, minsize=0 if compact else 270, weight=int(compact))
-            row.grid_columnconfigure(1, weight=int(not compact))
-            description.configure(wraplength=494 if compact else 230)
-            intro.grid(row=0, column=0, sticky="nw", pady=(0, 12 if compact else 0))
-            fields.grid(row=int(compact), column=int(not compact), sticky="new")
+        for section in self.sections:
+            self.arrange_section(*section)
+
+    def arrange_section(self, intro, description, fields):
+        compact = self.compact
+        row = intro.master
+        row.grid_columnconfigure(0, minsize=0 if compact else 270, weight=int(compact))
+        row.grid_columnconfigure(1, weight=int(not compact))
+        description.configure(wraplength=494 if compact else 230)
+        intro.grid(row=0, column=0, sticky="nw", pady=(0, 12 if compact else 0))
+        fields.grid(row=int(compact), column=int(not compact), sticky="new")
 
     def input(self, row):
         field = k.field(row, width=80)
@@ -199,6 +228,7 @@ class Settings(Panel):
                     pass
             field.insert(0, value if key in prefs.COMPANY else value.replace(".", ","))
             self.entries[key] = field
+            self.original_fields[key] = field.get()
 
     def add_rule(self, weight="", price=""):
         row = k.frame(self.rows)
@@ -224,8 +254,8 @@ class Settings(Panel):
         try:
             prefs.save(
                 self.db,
-                {key: entry.get() for key, entry in self.entries.items()},
-                [(a.get(), b.get()) for a, b in self.rules],
+                self.field_values(),
+                self.rule_values() if "Transporte" in self.pages else None,
             )
         except Exception as error:
             return messagebox.showwarning("Verificar definições", str(error), parent=self)

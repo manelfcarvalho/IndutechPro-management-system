@@ -57,20 +57,25 @@ def matches(db, serial, offset=0, limit=5, summary=False):
     return rows, count
 
 
-def save_details(db, row, notes, due, warranty):
+def save_details(db, row, notes, due, warranty, invoice_ref=None):
+    if invoice_ref is None:
+        invoice_ref = row.get("invoice_ref")
+    invoice_ref = (invoice_ref or "").strip() or None
     with db.get_connection() as conn, conn:
         changed = conn.execute(
-            """UPDATE repairs SET technical_notes=?,due_date=?,warranty_until=?
-            WHERE id=? AND technical_notes IS ? AND due_date IS ? AND warranty_until IS ?""",
+            """UPDATE repairs SET technical_notes=?,due_date=?,warranty_until=?,invoice_ref=?
+            WHERE id=? AND technical_notes IS ? AND due_date IS ? AND warranty_until IS ? AND invoice_ref IS ?""",
             (
                 notes,
                 due,
                 warranty,
+                invoice_ref,
                 row["id"],
                 row.get("technical_notes"),
                 row.get("due_date"),
                 row.get("warranty_until"),
+                row.get("invoice_ref"),
             ),
         )
         if changed.rowcount != 1:
-            raise ValueError("A obra mudou. Reabra a ficha antes de guardar.")
+            raise ValueError("A reparação mudou. Reabra a ficha antes de guardar.")

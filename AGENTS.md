@@ -8,8 +8,8 @@ Aplicação desktop de gestão de empresa em Python 3.11+, CustomTkinter e SQLit
 - Manter a compatibilidade das instalações existentes. Testar migrações em cópia e garantir recuperação antes de alterar o esquema.
 
 ## Regras de negócio
-- Registar obra e movimentos de stock na mesma transação. Não permitir quantidades negativas. Respeitar códigos antigos e identificadores atuais.
-- Usar database/pricing.py para valores monetários. Preservar os preços da obra nas reimpressões. Distinguir líquido, IVA e total.
+- Registar reparação e movimentos de stock na mesma transação. Não permitir quantidades negativas. Respeitar códigos antigos e identificadores atuais.
+- Usar database/pricing.py para valores monetários. Preservar os preços da reparação nas reimpressões. Distinguir líquido, IVA e total.
 - Não alterar fichas de clientes implicitamente. Uma exportação Excel não substitui uma cópia SQLite.
 - Atualizar widgets apenas na thread Tk. Fazer operações demoradas fora do ciclo de eventos.
 

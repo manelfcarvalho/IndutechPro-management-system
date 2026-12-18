@@ -15,15 +15,15 @@ def open_editor(page, repair_id):
     def load():
         row = db.get_repair_by_id(repair_id)
         if not row:
-            raise ValueError("A obra já não existe.")
+            raise ValueError("A reparação já não existe.")
         return row, db.repair_parts(row.get("used_parts"))
 
     def ready(data, error):
         if error:
-            messagebox.showerror("Editar obra", str(error))
+            messagebox.showerror("Editar reparação", str(error))
             return
         win = Dialog(page.app.root, fg_color=k.BG)
-        win.title(f"Editar obra #{repair_id}")
+        win.title(f"Editar reparação #{repair_id}")
         win.geometry(f"{min(940, win.winfo_screenwidth() - 40)}x{min(685, win.winfo_screenheight() - 80)}")
         win.minsize(720, 520)
         win.transient(page.app.root)
@@ -45,7 +45,7 @@ class RepairEditor(ServicePage):
 
     def build_header(self):
         head = k.heading(
-            self, f"Editar obra #{self.original['id']}", "Líquido registado   " + k.money(self.original["total"])
+            self, f"Editar reparação #{self.original['id']}", "Líquido registado   " + k.money(self.original["total"])
         )
         k.button(head, "Cancelar", self.cancel, "quiet").pack(side="right")
 
@@ -59,6 +59,7 @@ class RepairEditor(ServicePage):
         self.build_equipment(body)
 
     def initialize_form(self):
+        self.ensure_costs()
         row = self.original
         for key, entry in self.entries.items():
             value = row.get("hours_worked" if key == "hours" else key)
@@ -105,7 +106,7 @@ class RepairEditor(ServicePage):
 
     def signature(self):
         def number(key):
-            text = self.entries[key].get()
+            text = self.cost_text(key)
             try:
                 return quantity(text, key)
             except ValueError:
@@ -165,7 +166,7 @@ class RepairEditor(ServicePage):
                 return messagebox.showwarning("Rever orçamento", str(exc), parent=self.win)
             confirmed = amounts[5]
             prompt = (
-                f"Aplicar os preços e tarifas atuais à obra?\n\nLíquido anterior   {k.money(self.original['total'])}"
+                f"Aplicar os preços e tarifas atuais à reparação?\n\nLíquido anterior   {k.money(self.original['total'])}"
                 f"\nNovo líquido   {k.money(confirmed)}\nTotal com IVA   {k.money(amounts[-1])}"
             )
             if not messagebox.askyesno("Confirmar orçamento", prompt, parent=self.win):
@@ -184,7 +185,7 @@ class RepairEditor(ServicePage):
             self.saving = False
             if error or not ok:
                 self.submit_button.configure(state="normal")
-                messagebox.showerror("Erro ao guardar", str(error or "Obra não encontrada."), parent=self.win)
+                messagebox.showerror("Erro ao guardar", str(error or "Reparação não encontrada."), parent=self.win)
                 return
             self.win.destroy()
             self.page.refresh_data(force=True)

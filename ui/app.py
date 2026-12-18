@@ -220,7 +220,7 @@ class IndutechproApp:
         if not self.close_panel():
             return
         popup = Panel(self, "Pesquisa global", 550)
-        field = k.field(popup, "Nome, telefone, referência, equipamento ou #obra")
+        field = k.field(popup, "Nome, telefone, referência, equipamento ou #reparação")
         field.pack(fill="x", padx=17, pady=15)
         result = Scroll(popup, fg_color=k.PANEL)
         result.pack(fill="both", expand=True, padx=16)

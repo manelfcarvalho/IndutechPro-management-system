@@ -364,7 +364,7 @@ class ClientsPage(Listing):
             parsed_date = datetime.now()
 
         date_formatted = parsed_date.strftime("%d-%m-%Y")
-        return f"Folha_de_obra_{client_name}_{invoice_id}_{date_formatted}.pdf"
+        return f"Folha_de_reparação_{client_name}_{invoice_id}_{date_formatted}.pdf"
 
     def generate_pdf(self, repair):
         if self.app.exporting_pdf:
@@ -373,12 +373,12 @@ class ClientsPage(Listing):
             defaultextension=".pdf",
             filetypes=[("PDF", "*.pdf")],
             initialfile=self._build_default_invoice_filename(repair),
-            title="Guardar folha de obra",
+            title="Guardar folha de reparação",
         )
         if not filename:
             return
         if not filename.lower().endswith(".pdf"):
-            messagebox.showerror("Folha de obra", "Escolha um nome terminado em .pdf.")
+            messagebox.showerror("Folha de reparação", "Escolha um nome terminado em .pdf.")
             return
 
         def generate():
@@ -389,7 +389,7 @@ class ClientsPage(Listing):
         def done(path, error):
             self.app.exporting_pdf = False
             if error or not path:
-                messagebox.showerror("Não foi possível guardar a folha de obra", str(error or "Erro ao gerar PDF."))
+                messagebox.showerror("Não foi possível guardar a folha de reparação", str(error or "Erro ao gerar PDF."))
                 return
             try:
                 if os.name == "nt":
@@ -401,7 +401,7 @@ class ClientsPage(Listing):
                     subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
             except OSError:
                 messagebox.showwarning(
-                    "Folha de obra guardada", f"Não foi possível abrir o PDF. Abra o ficheiro para imprimir.\n\n{path}"
+                    "Folha de reparação guardada", f"Não foi possível abrir o PDF. Abra o ficheiro para imprimir.\n\n{path}"
                 )
 
         self.app.exporting_pdf = True

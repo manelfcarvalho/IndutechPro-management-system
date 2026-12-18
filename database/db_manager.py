@@ -133,7 +133,9 @@ class DatabaseManager(ClientOperationsMixin):
                 if version > 1:
                     raise ValueError("Base de dados de uma versão mais recente.")
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone() and (
-                    version == 0 or "technical_notes" not in {r[1] for r in conn.execute("PRAGMA table_info(repairs)")}
+                    version == 0 or not {"technical_notes", "invoice_ref"}.issubset(
+                        r[1] for r in conn.execute("PRAGMA table_info(repairs)")
+                    )
                 ):
                     recovery.backup(self)
         self.init_database()
@@ -156,7 +158,7 @@ class DatabaseManager(ClientOperationsMixin):
                 # Otimizações SQLite
                 self._connection.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging
                 self._connection.execute("PRAGMA synchronous=NORMAL")  # Balance performance/safety
-                self._connection.execute("PRAGMA cache_size=10000")  # 10MB cache
+                self._connection.execute("PRAGMA cache_size=-10240")  # 10 MiB em KiB, em vez de 10 000 páginas
                 self._connection.execute("PRAGMA temp_store=MEMORY")
             conn = self._connection
             try:
@@ -463,6 +465,7 @@ class DatabaseManager(ClientOperationsMixin):
             for table, name, kind in [
                 ("repairs", "technical_notes", "TEXT"), ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
                 ("repairs", "due_date", "TEXT"), ("repairs", "warranty_until", "TEXT"),
+                ("repairs", "invoice_ref", "TEXT"),
                 ("components", "location", "TEXT"), ("components", "minimum", "INTEGER DEFAULT 5"),
             ]:
                 if name not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
@@ -682,7 +685,7 @@ class DatabaseManager(ClientOperationsMixin):
                     batch = keys[start:start + 500]
                     marks = ",".join("?" for _ in batch)
                     rows = conn.execute(
-                        f"SELECT id, code, name, price FROM components WHERE {column} IN ({marks})", batch
+                        f"SELECT id, code, name, price, qty FROM components WHERE {column} IN ({marks})", batch
                     )
                     found.update((row[column], dict(row)) for row in rows)
             return [(ref, qty, found.get(ref)) for ref, qty in parts]
@@ -1124,7 +1127,7 @@ class DatabaseManager(ClientOperationsMixin):
                     ref = part["id"]
                 listed[ref] = listed.get(ref, 0) + qty
             if listed != consumed_by_component:
-                raise ValueError("Os componentes da obra não coincidem com o movimento de stock.")
+                raise ValueError("Os componentes da reparação não coincidem com o movimento de stock.")
             if not conn.in_transaction:
                 conn.execute("BEGIN IMMEDIATE")
             start_movement = conn.execute("SELECT coalesce(max(id),0) FROM movements").fetchone()[0]
@@ -1154,7 +1157,7 @@ class DatabaseManager(ClientOperationsMixin):
             )
             repair_id = cursor.lastrowid
             conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
-            conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Obra #{repair_id}", start_movement))
+            conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Reparação #{repair_id}", start_movement))
             net = pricing.freeze(self, conn, repair_id, expected_vat)
             if clear_draft and net != pricing.money(total):
                 raise ValueError("Os preços mudaram. Atualize os componentes antes de guardar.")
@@ -1251,7 +1254,7 @@ class DatabaseManager(ClientOperationsMixin):
                 if not current:
                     raise ValueError(f"Reparação {repair_id} não encontrada")
                 if original is not None and current != original:
-                    raise ValueError("Esta obra foi alterada. Volte a abrir a ficha antes de guardar.")
+                    raise ValueError("Esta reparação foi alterada. Volte a abrir a ficha antes de guardar.")
 
                 old_components_normalized = new_components_normalized = []
                 if "used_parts" in new_data_dict:
@@ -1313,7 +1316,7 @@ class DatabaseManager(ClientOperationsMixin):
                         raise ValueError(f"Componente ID {comp_id} nao encontrado na base de dados")
                 
                     conn.execute("UPDATE movements SET reason=? WHERE id=(SELECT max(id) FROM movements)",
-                                 (f"Edição da obra #{repair_id}",))
+                                 (f"Edição da reparação #{repair_id}",))
 
                 # 6. Atualizar reparação
                 set_clauses = []
@@ -1342,7 +1345,7 @@ class DatabaseManager(ClientOperationsMixin):
                     "horas_teste","preco_hora_teste"} & new_data_dict.keys():
                     net = pricing.freeze(self, conn, repair_id, expected_vat)
                     if confirmed_net is not None and net != confirmed_net:
-                        raise ValueError("O preço mudou. Reabra a obra para rever o orçamento.")
+                        raise ValueError("O preço mudou. Reabra a reparação para rever o orçamento.")
                 conn.commit()
                 
                 return cursor.rowcount > 0
@@ -1362,7 +1365,7 @@ class DatabaseManager(ClientOperationsMixin):
         remaining = (used or "").strip()
         if remaining == "Nenhum":
             remaining = ""
-        error = "Não foi possível confirmar todos os componentes. Verifique a obra e o stock."
+        error = "Não foi possível confirmar todos os componentes. Verifique a reparação e o stock."
         parts = self.repair_parts(remaining)
         stock = []
         for index, (ref, qty, component) in enumerate(parts):
@@ -1398,12 +1401,12 @@ class DatabaseManager(ClientOperationsMixin):
             if expected is not None and any(
                 row[key] != expected[key] for key in ("client_id", "payment_status", "paid_at", "total", "used_parts")
             ):
-                raise ValueError("A obra foi alterada. Volte a abrir a ficha.")
+                raise ValueError("A reparação foi alterada. Volte a abrir a ficha.")
             stock = self._checked_stock(row["used_parts"], row["pricing"])
             if stock:
                 last = conn.execute("SELECT coalesce(max(id), 0) FROM movements").fetchone()[0]
                 conn.executemany("UPDATE components SET qty=qty+? WHERE id=?", [(n, cid) for cid, n in stock])
-                conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Reposição da obra #{repair_id}", last))
+                conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Reposição da reparação #{repair_id}", last))
             conn.execute("DELETE FROM repairs WHERE id=?", (repair_id,))
             return True
 
@@ -1658,6 +1661,7 @@ class DatabaseManager(ClientOperationsMixin):
         # Inverter o mapeamento: {'ID': 'id', 'Nome': 'name', ...}
         inv_map = {v: k for k, v in mapping_dict.items()}
         if mapping_dict is REPAIRS_MAP:
+            inv_map["Tipo de trabalho"] = "labor_type"
             inv_map.update({"Peças Utilizadas": "used_parts", "Pecas Utilizadas": "used_parts"})
         db_data = {}
         
@@ -2559,7 +2563,7 @@ class DatabaseManager(ClientOperationsMixin):
                                 k in filtered_data and filtered_data[k] != original[k] for k in (
                                     "total", "used_parts", "hours_worked", "labor_type", "transport_cost",
                                     "electricity_hours", "horas_teste", "preco_hora_teste")):
-                                raise ValueError("Altere os valores da obra no histórico.")
+                                raise ValueError("Altere os valores da reparação no histórico.")
                             # UPDATE: usar UPDATE em vez de INSERT OR REPLACE para manter controle
                             set_clause = ", ".join([f"{col} = ?" for col in cols if col != 'id'])
                             update_values = [filtered_data[c] for c in cols if c != 'id']
