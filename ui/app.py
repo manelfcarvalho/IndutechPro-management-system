@@ -1,424 +1,362 @@
-"""
-Controlador Principal da Aplicação Indutechpro
-Gerencia a janela principal e navegação entre páginas
-"""
+"""Desktop shell. Pages own their local state and are only created on demand."""
 
-import customtkinter as ctk
-import threading
-import time
+import sys
+from datetime import date, datetime, timedelta
+from tkinter import messagebox
+
+import customtkinter as c
 from PIL import Image
-import os
+
 from database.db_manager import DatabaseManager
-from ui.utils import resource_path
-from ui.pages.home_page import HomePage
-from ui.pages.stock_page import StockPage
-from ui.pages.service_page import ServicePage
-from ui.pages.clients_page import ClientsPage
+from database.office import Query, read
+from ui import kit as k
 from ui.pages.client_list_page import ClientListPage
-from ui.theme import apply_modern_style
+from ui.pages.clients_page import ClientsPage
+from ui.pages.home_page import HomePage
+from ui.pages.overview import Overview
+from ui.pages.service_page import ServicePage
+from ui.pages.stock_page import StockPage
+from ui.utils import BackgroundTasks, resource_path, run_db_operation
+from ui.pages.backups import Backups
+from ui.settings import show_settings
+from ui.panel import Panel, Scroll
+from database import recovery
+from version import VERSION
+
+NAV = {
+    "home": ("Visão geral", Overview),
+    "clients": ("Reparações", ClientsPage),
+    "client_list": ("Clientes", ClientListPage),
+    "stock": ("Stock", StockPage),
+    "reports": ("Relatórios", HomePage),
+    "service": ("Nova reparação", ServicePage),
+    "archive": ("Cópias de segurança", Backups),
+}
 
 
 class IndutechproApp:
-    """Classe principal da aplicação"""
-    
     def __init__(self):
-        """Inicializa a aplicação"""
-        # Configurar tema CustomTkinter
-        ctk.set_appearance_mode("dark")  # Modo escuro
-        ctk.set_default_color_theme("blue")  # Tema base azul
-        
-        # Cores personalizadas para Indutechpro (Laranja e Azul Escuro)
-        # Sobrescrever cores padrão
-        ctk.set_widget_scaling(1.0)
-        
-        # Criar janela principal
-        self.root = ctk.CTk()
-        self.root.title("Indutechpro - Sistema de Gestão")
-        self.root.geometry("1150x760")
+        c.set_appearance_mode("dark")
+        c.set_default_color_theme("dark-blue")
+        c.ThemeManager.theme["CTkFont"]["family"] = k.FAMILY
+        self.root = c.CTk()
+        self.root.configure(fg_color=k.BG)
+        self.root.title("IndutechPro · Empresa")
+        self.root.geometry(
+            f"{min(1300, self.root.winfo_screenwidth() - 60)}x{min(844, self.root.winfo_screenheight() - 90)}"
+        )
         self.root.minsize(860, 560)
-        
-        # Mac-specific optimizations: Prevent aggressive redraws on focus
-        try:
-            # Disable automatic updates on focus events
-            self.root.update_idletasks()
-            # Prevent window from redrawing aggressively on focus gain (Mac)
-            # This reduces lag when Alt+Tab'ing back into the app
-            self.root.configure(highlightthickness=0)
-        except:
-            pass
-        
-        # Fechar conexão ao sair
         self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
-        
-        # Track current page to prevent unnecessary refreshes
-        self.current_page_name = None
-        self._prevent_focus_refresh = True  # Prevent refresh on focus events
-        self.nav_buttons = {}
-        
-        # Bind focus events but prevent automatic refresh
-        self.root.bind("<FocusIn>", self._on_focus_in)
-        self.root.bind("<Map>", self._on_map)
-        
-        # Container para páginas (criar primeiro para splash overlay)
-        self.root.configure(fg_color="#151617")
-        self.root.grid_rowconfigure(0, weight=1)
-        self.root.grid_columnconfigure(0, weight=0)
-        self.root.grid_columnconfigure(1, weight=1)
-
-        self.sidebar = self._create_sidebar()
-        self.sidebar.grid(row=0, column=0, sticky="nsew")
-
-        self.container = ctk.CTkFrame(self.root, fg_color="#151617", corner_radius=0)
-        self.container.grid(row=0, column=1, sticky="nsew", padx=(0, 10), pady=10)
-        
-        # Criar splash screen como Frame overlay
-        self.splash_frame = self._create_splash_overlay()
-        
-        # Dicionário para armazenar páginas
         self.pages = {}
-        
-        # Inicializar em background thread
-        self._init_app_async()
+        self.nav = {}
+        self.current_page_name = None
+        self.testing = False
+        self.backup_timer = None
+        self.backing_up = False
+        self.exporting_pdf = False
+        self.backup_error = None
+        self.restoring = False
+        self.root.grid_rowconfigure(1, weight=1)
+        self.root.grid_columnconfigure(1, weight=1)
+        self.close_timer = None
+        self.closing = False
+        self.root.tasks = BackgroundTasks(self.root)
+        self.root.bind("<Destroy>", self.cleanup, add="+")
+        # Open SQLite while building the shell, without calling Tk from the worker.
+        run_db_operation(self.root, DatabaseManager, self.start)
+        self.sidebar()
+        self.header()
+        self.container = k.frame(self.root, k.BG)
+        self.container.grid(row=1, column=1, sticky="nsew", padx=22, pady=(19, 20))
+        self.panel = None
+        self.container.bind("<Configure>", lambda e: self.panel and self.panel.arrange(), add="+")
+        self.root.bind("<Escape>", lambda e: self.close_panel(), add="+")
 
-    def _create_sidebar(self):
-        """Cria a navegacao lateral persistente."""
-        sidebar = ctk.CTkFrame(
-            self.root,
-            width=236,
-            fg_color="#0b0e11",
-            corner_radius=0,
-        )
-        sidebar.grid_propagate(False)
-        sidebar.grid_columnconfigure(0, weight=1)
-        sidebar.grid_rowconfigure(8, weight=1)
+    def cleanup(self, event):
+        if event.widget is self.root:
+            self.root.tasks.shutdown()
 
-        brand_frame = ctk.CTkFrame(sidebar, fg_color="transparent")
-        brand_frame.grid(row=0, column=0, sticky="ew", padx=18, pady=(26, 24))
-        brand_frame.grid_columnconfigure(0, weight=1)
+    def close_panel(self):
+        return self.panel is None or self.panel.dismiss()
 
-        logo_path = resource_path("assets/logo.png")
-        logo_label = None
+    def start(self, db, error):
         try:
-            if os.path.exists(logo_path):
-                pil_image = Image.open(logo_path)
-                original_w, original_h = pil_image.size
-                ratio = min(176 / original_w, 44 / original_h)
-                logo_image = ctk.CTkImage(
-                    light_image=pil_image,
-                    dark_image=pil_image,
-                    size=(int(original_w * ratio), int(original_h * ratio)),
-                )
-                logo_label = ctk.CTkLabel(brand_frame, image=logo_image, text="")
-        except Exception:
-            logo_label = None
-
-        if logo_label is None:
-            logo_label = ctk.CTkLabel(
-                brand_frame,
-                text="INDUTECHPRO",
-                font=ctk.CTkFont(size=17, weight="bold"),
-                text_color="#FF5722",
-                anchor="w",
-            )
-        logo_label.grid(row=0, column=0, sticky="w")
-
-        nav_items = [
-            ("home", "Dashboard"),
-            ("service", "Nova reparacao"),
-            ("stock", "Stock"),
-            ("client_list", "Clientes"),
-            ("clients", "Historico"),
-        ]
-        for index, (page_name, label) in enumerate(nav_items, start=1):
-            self._add_nav_button(sidebar, page_name, label, row=index)
-
-        footer = ctk.CTkLabel(
-            sidebar,
-            text="Indutechpro",
-            font=ctk.CTkFont(size=11),
-            text_color="#5f646c",
-            anchor="w",
-        )
-        footer.grid(row=10, column=0, sticky="ew", padx=20, pady=(8, 18))
-
-        return sidebar
-
-    def _add_nav_button(self, sidebar, page_name, label, row):
-        button = ctk.CTkButton(
-            sidebar,
-            text=f"  {label}",
-            command=lambda name=page_name: self.show_page(name),
-            font=ctk.CTkFont(size=13, weight="bold"),
-            anchor="w",
-            height=40,
-            corner_radius=9,
-            fg_color="transparent",
-            hover_color="#171c22",
-            text_color="#c9ced6",
-            border_width=0,
-            border_color="#FF5722",
-        )
-        button.grid(row=row, column=0, sticky="ew", padx=14, pady=4)
-        self.nav_buttons[page_name] = button
-
-    def _update_nav_state(self, active_page):
-        for page_name, button in self.nav_buttons.items():
-            is_active = page_name == active_page
-            button.configure(
-                fg_color="#151b21" if is_active else "transparent",
-                hover_color="#202832" if is_active else "#171c22",
-                text_color="#ffffff" if is_active else "#c9ced6",
-                border_width=1 if is_active else 0,
-            )
-    
-    def _create_splash_overlay(self):
-        """Cria o splash screen como Frame overlay"""
-        splash_frame = ctk.CTkFrame(
-            self.root,
-            fg_color=["#1a1a1a", "#1a1a1a"],
-            corner_radius=0
-        )
-        splash_frame.place(relx=0, rely=0, relwidth=1, relheight=1)
-        splash_frame.lift()
-        
-        # Container centralizado
-        center_frame = ctk.CTkFrame(splash_frame, fg_color="transparent")
-        center_frame.place(relx=0.5, rely=0.5, anchor="center")
-        
-        # Logo
-        logo_path = resource_path("assets/logo.png")
-        
-        try:
-            if os.path.exists(logo_path):
-                pil_image = Image.open(logo_path)
-                original_w, original_h = pil_image.size
-                max_width, max_height = 300, 200
-                ratio = min(max_width / original_w, max_height / original_h)
-                new_width = int(original_w * ratio)
-                new_height = int(original_h * ratio)
-                
-                logo_image = ctk.CTkImage(
-                    light_image=pil_image,
-                    dark_image=pil_image,
-                    size=(new_width, new_height)
-                )
-                
-                logo_label = ctk.CTkLabel(
-                    center_frame,
-                    image=logo_image,
-                    text=""
-                )
-                logo_label.pack(pady=(20, 30))
-            else:
-                logo_label = ctk.CTkLabel(
-                    center_frame,
-                    text="INDUTECHPRO",
-                    font=ctk.CTkFont(size=48, weight="bold"),
-                    text_color=["#FF5722", "#FF5722"]
-                )
-                logo_label.pack(pady=(20, 30))
-        except Exception:
-            logo_label = ctk.CTkLabel(
-                center_frame,
-                text="INDUTECHPRO",
-                font=ctk.CTkFont(size=48, weight="bold"),
-                text_color=["#FF5722", "#FF5722"]
-            )
-            logo_label.pack(pady=(20, 30))
-        
-        # Texto de carregamento
-        self.splash_label = ctk.CTkLabel(
-            center_frame,
-            text="A inicializar sistema...",
-            font=ctk.CTkFont(size=16),
-            text_color=["#cccccc", "#cccccc"]
-        )
-        self.splash_label.pack(pady=(0, 20))
-        
-        # Barra de progresso
-        self.splash_progress = ctk.CTkProgressBar(
-            center_frame,
-            width=400,
-            height=20,
-            progress_color=["#FF5722", "#FF5722"],
-            fg_color=["#2b2b2b", "#2b2b2b"]
-        )
-        self.splash_progress.pack(pady=(0, 20))
-        self.splash_progress.set(0)
-        
-        # Versão/Info
-        version_label = ctk.CTkLabel(
-            center_frame,
-            text="Sistema de Gestão de Reparações",
-            font=ctk.CTkFont(size=12),
-            text_color=["#999999", "#999999"]
-        )
-        version_label.pack(pady=(10, 0))
-        
-        return splash_frame
-    
-    def _init_app_async(self):
-        """Inicializa aplicação em background thread"""
-        def init_worker():
-            loading_steps = [
-                "A inicializar sistema...",
-                "A verificar base de dados...",
-                "A carregar componentes...",
-                "Pronto!"
-            ]
-            
-            for i, step in enumerate(loading_steps):
-                # Atualizar UI no main thread
-                self.root.after(0, lambda s=step, p=(i+1)/len(loading_steps): self._update_splash(s, p))
-                time.sleep(0.6)  # Delay profissional
-            
-            # Finalizar inicialização
-            self.root.after(0, self._finish_init)
-        
-        thread = threading.Thread(target=init_worker, daemon=True)
-        thread.start()
-    
-    def _update_splash(self, message: str, progress: float):
-        """Atualiza splash screen no main thread"""
-        try:
-            if hasattr(self, 'splash_label'):
-                self.splash_label.configure(text=message)
-            if hasattr(self, 'splash_progress'):
-                self.splash_progress.set(progress)
-            self.root.update_idletasks()
-        except:
-            pass
-    
-    def _finish_init(self):
-        """Finaliza inicialização e remove splash"""
-        try:
-            # Inicializar base de dados
-            self.db_manager = DatabaseManager()
-            
-            # Criar todas as páginas
-            self.create_pages()
-            
-            # Remover splash overlay
-            if hasattr(self, 'splash_frame'):
-                self.splash_frame.destroy()
-            
-            # Mostrar página inicial (Home)
-            self.show_page("home", force_refresh=True)
-        except Exception as e:
-            # Se houver erro, ainda assim remover splash
-            if hasattr(self, 'splash_frame'):
-                self.splash_frame.destroy()
-            raise e
-    
-    def create_pages(self):
-        """Cria todas as páginas da aplicação"""
-        self.pages["home"] = HomePage(self.container, self)
-        self.pages["stock"] = StockPage(self.container, self)
-        self.pages["service"] = ServicePage(self.container, self)
-        self.pages["clients"] = ClientsPage(self.container, self)
-        self.pages["client_list"] = ClientListPage(self.container, self)
-    
-    def show_page(self, page_name: str, force_refresh: bool = False):
-        """
-        Mostra uma página específica
-        
-        Args:
-            page_name: Nome da página ("home", "stock", "service", "clients")
-            force_refresh: Se True, força refresh mesmo se página já está visível
-        """
-        if page_name not in self.pages:
-            return
-        
-        target_page = self.pages[page_name]
-        
-        # Se já é a página atual e não é refresh forçado, não fazer nada
-        if page_name == self.current_page_name and not force_refresh:
-            return
-        
-        # Se a página já está visível mas é uma mudança de página, apenas esconder outras
-        is_already_visible = False
-        try:
-            if target_page.winfo_viewable():
-                is_already_visible = True
-        except:
-            pass
-        
-        # Esconder todas as páginas
-        for page in self.pages.values():
-            page.pack_forget()
-        
-        # Mostrar página solicitada
-        target_page.pack(fill="both", expand=True)
-        self.current_page_name = page_name
-        self._update_nav_state(page_name)
-        self._schedule_style_refresh(target_page)
-        
-        # Apenas atualizar dados se:
-        # 1. É um refresh forçado (primeira vez ou ação do utilizador)
-        # 2. A página não estava visível antes (mudança de página)
-        # 3. ServicePage sempre precisa de refresh para mostrar componentes atualizados
-        # 4. HomePage sempre atualiza estatísticas quando mostrada
-        if force_refresh or not is_already_visible or page_name == "service" or page_name == "home":
-            if hasattr(target_page, "refresh_data"):
-                # ServicePage precisa sempre de dados frescos quando navega para ela
-                if page_name == "service":
-                    target_page.refresh_data(force=True)
-                else:
-                    target_page.refresh_data()
-            self._schedule_style_refresh(target_page)
-
-    def _schedule_style_refresh(self, page):
-        """Apply shared styling now and after async page refresh callbacks."""
-        for delay in (0, 120, 500):
-            try:
-                self.root.after(delay, lambda target=page: apply_modern_style(target))
-            except Exception:
-                pass
-    
-    def _on_focus_in(self, _):
-        """
-        Handler para quando a janela ganha foco
-        NÃO atualiza dados automaticamente para evitar lag
-        """
-        try:
-            # Apenas atualizar o display, não recarregar dados
-            if self._prevent_focus_refresh:
+            if error is not None:
+                raise error
+            self.db_manager = db
+            if self.close_timer is not None:
                 return
-            # Se precisar de atualizar no futuro, fazer aqui de forma otimizada
-        except Exception:
-            pass  # Ignorar erros para não quebrar o event loop
-    
-    def _on_map(self, _):
-        """
-        Handler para quando a janela é mapeada (mostrada)
-        NÃO atualiza dados automaticamente
-        """
+            self.show_page("home")
+            self.schedule_backup()
+            if self.testing:
+                self.environment.configure(text="●   Demonstração", text_color=k.GOLD)
+            elif getattr(sys, "frozen", False):
+                from updater import check, ready
+
+                ready()
+                self.root.after(3200, lambda: not self.closing and check(self, quiet=True))
+            for key, fn in [("k", self.search), ("n", lambda: self.show_page("service")), ("f", self.focus_filter)]:
+                self.root.bind(f"<{k.MOD}-{key}>", lambda e, fn=fn: fn())
+        except Exception as exc:
+            self.root.destroy()
+            if self.testing:
+                raise
+            messagebox.showerror("Erro ao carregar os dados da empresa", str(exc))
+            raise SystemExit(1) from exc
+
+    def sidebar(self):
+        side = k.frame(self.root, k.NAV, width=197)
+        side.grid(row=0, column=0, rowspan=2, sticky="ns")
+        side.pack_propagate(False)
+        brand = k.frame(side)
+        brand.pack(fill="x", padx=14, pady=(21, 32))
+        with Image.open(resource_path("assets/logo.png")) as source:
+            mark = source.crop((0, 0, source.height, source.height)).resize((64, 64), Image.Resampling.LANCZOS)
+        k.label(
+            brand, "  IndutechPro", 16, k.INK, True, image=c.CTkImage(mark, mark, size=(31, 31)), compound="left"
+        ).pack(anchor="w")
+        k.label(side, "EMPRESA", 10, k.FAINT, True).pack(anchor="w", padx=21, pady=(0, 7))
+        for key, (title, _) in NAV.items():
+            if key == "archive":
+                continue
+            name = "plus" if key == "service" else key
+            item = k.button(side, " " + title, lambda key=key: self.show_page(key), "quiet", name, anchor="w")
+            item.configure(height=41)
+            item.pack(fill="x", padx=11, pady=2)
+            self.nav[key] = item
+        k.label(side, f"IndutechPro    v{VERSION}", 11, k.FAINT).pack(side="bottom", anchor="w", padx=20, pady=(13, 17))
+        for title, mark, fn in [
+            ("Atualizações", "update", self.update),
+            (NAV["archive"][0], "archive", lambda: self.show_page("archive")),
+            ("Definições", "settings", lambda: hasattr(self, "db_manager") and show_settings(self)),
+        ]:
+            item = k.button(side, " " + title, fn, "quiet", mark, anchor="w")
+            item.pack(side="bottom", fill="x", padx=11, pady=1)
+            if mark in ("archive", "settings"):
+                self.nav[mark] = item
+
+    def header(self):
+        bar = k.frame(self.root, k.BG, height=60)
+        bar.grid(row=0, column=1, sticky="ew")
+        bar.pack_propagate(False)
+        k.frame(bar, k.EDGE, height=1).pack(side="bottom", fill="x")
+        cmd = "⌘ K" if sys.platform == "darwin" else "Ctrl K"
+        search = k.button(
+            bar, "  Pesquisar na empresa                 " + cmd, self.search, "normal", "search", 279, anchor="w"
+        )
+        search.configure(text_color=k.MUTED, fg_color=k.PANEL)
+        search.pack(side="left", padx=22)
+        self.environment = k.label(bar, "●   Base local", 12, k.GREEN, True)
+        self.environment.pack(side="right", padx=22)
+        k.label(bar, date.today().strftime("%d / %m / %Y"), 12, k.MUTED).pack(side="right")
+
+    def page(self, key):
+        if key not in self.pages:
+            self.pages[key] = NAV[key][1](self.container, self)
+        return self.pages[key]
+
+    def show_page(self, key, *, refresh=True):
+        if self.closing or self.restoring or not hasattr(self, "db_manager"):
+            return
+        if not self.close_panel():
+            return
+        existing = key in self.pages
+        target = self.page(key)
+        previous = self.current_page_name
+        if previous and previous != key:
+            self.pages[previous].pack_forget()
+        self.current_page_name = key
+        target.pack(fill="both", expand=True)
+        self.highlight_nav(key, previous)
+        if refresh and (existing or key in ("clients", "client_list", "stock", "archive")):
+            target.refresh_data()
+        return target
+
+    def highlight_nav(self, key, previous):
+        for name, widget in self.nav.items():
+            if previous and name not in (previous, key):
+                continue
+            active = key == name
+            color = k.ORANGE if active else k.MUTED
+            widget.configure(
+                fg_color="#35251F" if active else "transparent",
+                text_color=color,
+                image=k.icon("plus" if name == "service" else name, color, 17),
+            )
+
+    def browse(self, key, mode="", payment="", term=""):
+        page = self.show_page(key, refresh=False)
+        if page:
+            page.reset(mode, payment, term)
+
+    def open_result(self, key, row):
+        page = self.show_page(key)
+        if page:
+            page.open_record(row)
+
+    def new_for(self, client):
+        page = self.page("service")
+        if page.client_name_entry.get() and not messagebox.askyesno(
+            "Alterar cliente", "Substituir o cliente do rascunho e conservar os restantes dados?"
+        ):
+            return
+        if not self.show_page("service"):
+            return
+        page.select_client(client)
+        page.problem_summary_entry.focus_set()
+
+    def focus_filter(self):
+        if not self.close_panel():
+            return
+        entry = getattr(self.pages[self.current_page_name], "search_entry", None)
+        if entry:
+            entry.focus_set()
+        else:
+            self.search()
+
+    def search(self):
+        if not hasattr(self, "db_manager") or self.restoring:
+            return
+        if not self.close_panel():
+            return
+        popup = Panel(self, "Pesquisa global", 550)
+        field = k.field(popup, "Nome, telefone, referência, equipamento ou #obra")
+        field.pack(fill="x", padx=17, pady=15)
+        result = Scroll(popup, fg_color=k.PANEL)
+        result.pack(fill="both", expand=True, padx=16)
+        popup.after_idle(field.focus_set)
+        first = []
+        generation = 0
+
+        def choose(key, row):
+            popup.destroy()
+            self.open_result(key, row)
+
+        def search(event=None):
+            nonlocal generation
+            if event and event.keysym in ("Return", "Escape"):
+                return
+            generation += 1
+            request = generation
+            term = field.get().strip()
+            first.clear()
+
+            def load():
+                return [
+                    (key, row)
+                    for key in ("clients", "client_list", "stock")
+                    for row in read(self.db_manager, Query(key, term, size=3), suggestions=True)[0]
+                ]
+
+            def display(items, error):
+                if request != generation or not popup.winfo_exists():
+                    return
+                for item in result.winfo_children():
+                    item.destroy()
+                if not items:
+                    k.label(result, str(error or "Sem resultados"), color=k.MUTED).pack(pady=25)
+                for key, row in items or []:
+                    text = {
+                        "clients": f"#{row['id']}    {row.get('client')}   ·   {row.get('problem_summary')}",
+                        "client_list": f"{row.get('name')}   ·   {row.get('phone')}",
+                        "stock": f"{row.get('code')}   ·   {row.get('name')}",
+                    }[key]
+                    fn = lambda key=key, row=row: choose(key, row)
+                    first.append(fn)
+                    k.button(result, "  " + text[:62], fn, "quiet", key, anchor="w").pack(fill="x", pady=2)
+
+            def run():
+                if request == generation:
+                    run_db_operation(self.root, load, display)
+
+            popup.after(130, run)
+
+        field.bind("<KeyRelease>", search)
+        field.bind("<Return>", lambda e: first[0]() if first else None)
+        search()
+
+    def update(self):
+        if not hasattr(self, "db_manager") or self.closing:
+            return
+        from updater import check
+
+        if self.testing:
+            messagebox.showinfo("Demonstração", "Atualizações desativadas neste modo.")
+        else:
+            check(self)
+
+    def schedule_backup(self):
+        if self.backup_timer:
+            self.root.after_cancel(self.backup_timer)
         try:
-            # Não fazer nada - evita refresh desnecessário
-            pass
-        except Exception:
-            pass  # Ignorar erros para não quebrar o event loop
-    
+            hours = min(168, max(1, int(self.db_manager.get_setting("backup_hours", "4"))))
+        except ValueError:
+            hours = 4
+        self.next_backup = datetime.now() + timedelta(hours=hours)
+        self.backup_timer = self.root.after(hours * 3600000, self.periodic_backup)
+
+    def periodic_backup(self):
+        if self.closing:
+            return
+        if self.backup_timer:
+            self.root.after_cancel(self.backup_timer)
+        self.backup_timer = None
+        if self.restoring or self.backing_up:
+            self.schedule_backup()
+            return
+        self.backing_up = True
+
+        def done(path, error):
+            self.backing_up = False
+            self.backup_error = str(error) if error else None
+            self.schedule_backup()
+            if self.current_page_name == "archive":
+                self.pages["archive"].refresh_data()
+            if error:
+                messagebox.showwarning("Falha na cópia automática", str(error), parent=self.root)
+
+        run_db_operation(self.root, lambda: recovery.scheduled(self.db_manager), done)
+
+    def retry_close(self):
+        self.close_timer = None
+        self.on_closing()
+
     def on_closing(self):
-        """Limpa recursos ao fechar a aplicação"""
-        if hasattr(self, 'db_manager'):
-            # Criar backup automático antes de fechar
-            try:
-                self.db_manager.create_backup()
-                print("Backup criado com sucesso")
-            except Exception as e:
-                print(f"Erro ao criar backup: {str(e)}")
-            
-            # Fechar conexão
-            self.db_manager.close_connection()
+        if self.closing or self.close_timer is not None or self.restoring:
+            return
+        if not self.close_panel():
+            return
+        if self.root.tasks.pending or self.root.tasks.delivering or self.backing_up or self.exporting_pdf:
+            self.close_timer = self.root.after(75, self.retry_close)
+            return
+        if hasattr(self, "db_manager"):
+            if "service" in self.pages and not self.pages["service"].save_draft():
+                if not messagebox.askyesno("Rascunho", "Não foi possível guardar o rascunho. Fechar?"):
+                    return
+            self.closing = True
+            self.backing_up = True
+            if self.backup_timer:
+                self.root.after_cancel(self.backup_timer)
+                self.backup_timer = None
+            self.root.withdraw()
+
+            def finish(path, error):
+                self.backing_up = False
+                if error:
+                    self.root.deiconify()
+                    self.backup_error = str(error)
+                    if not messagebox.askyesno("Falha na cópia", f"{error}\nFechar mesmo assim?", parent=self.root):
+                        self.closing = False
+                        self.schedule_backup()
+                        if self.current_page_name == "archive":
+                            self.pages["archive"].refresh_data()
+                        return
+                self.db_manager.close_connection()
+                self.root.destroy()
+
+            run_db_operation(self.root, lambda: recovery.scheduled(self.db_manager), finish)
+            return
         self.root.destroy()
-    
+
     def run(self):
-        """Inicia o loop principal da aplicação"""
-        # Mac optimization: Reduce update frequency
-        try:
-            # Set update interval to be less aggressive
-            self.root.after(100, lambda: None)  # Initial delay
-        except:
-            pass
         self.root.mainloop()

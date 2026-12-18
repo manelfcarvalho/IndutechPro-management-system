@@ -56,3 +56,9 @@ desktop.ini
 # IDE/editor settings
 .idea/
 .vscode/
+.signing/
+backups/
+assets/repairs/
+*.db-journal
+
+.venv-demo

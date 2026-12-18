@@ -5,14 +5,17 @@ Gerencia conexões, tabelas e operações CRUD com pool de conexões
 
 import sqlite3
 import os
-import shutil
+from database import pricing, recovery
+from database.office import stage_values
 import threading
 import re
 import sys
-from datetime import datetime, timedelta
-from typing import List, Optional, Dict, Any
+from datetime import datetime
+from typing import TYPE_CHECKING, List, Optional, Dict, Any
 from contextlib import contextmanager
-import pandas as pd
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 from database.managers.clients import ClientOperationsMixin
 
@@ -65,7 +68,7 @@ REPAIRS_MAP = {
     'date': 'Data',
     'client': 'Cliente',
     'description': 'Descrição',
-    'used_parts': 'Peças Utilizadas',
+    'used_parts': 'Componentes Utilizados',
     'total': 'Total s/ IVA',
     'payment_status': 'Estado Pagamento',
     'hours_worked': 'Horas Trabalho',
@@ -124,8 +127,17 @@ class DatabaseManager(ClientOperationsMixin):
         self.db_path = db_path
         self._connection = None
         self._connection_lock = threading.RLock()
-        self._initialized = True
+        if os.path.isfile(db_path) and os.path.getsize(db_path):
+            with self.get_connection() as conn:
+                version = conn.execute("PRAGMA user_version").fetchone()[0]
+                if version > 1:
+                    raise ValueError("Base de dados de uma versão mais recente.")
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone() and (
+                    version == 0 or "technical_notes" not in {r[1] for r in conn.execute("PRAGMA table_info(repairs)")}
+                ):
+                    recovery.backup(self)
         self.init_database()
+        self._initialized = True
     
     @contextmanager
     def get_connection(self):
@@ -133,29 +145,26 @@ class DatabaseManager(ClientOperationsMixin):
         Context manager para obter conexão com a base de dados
         Garante que a conexão é fechada corretamente
         """
-        conn = None
-        try:
-            # Usar conexão persistente para melhor performance
-            with self._connection_lock:
-                if self._connection is None:
-                    self._connection = sqlite3.connect(
-                        self.db_path,
-                        check_same_thread=False,  # Permitir uso em múltiplas threads
-                        timeout=10.0
-                    )
-                    self._connection.row_factory = sqlite3.Row
-                    # Otimizações SQLite
-                    self._connection.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging
-                    self._connection.execute("PRAGMA synchronous=NORMAL")  # Balance performance/safety
-                    self._connection.execute("PRAGMA cache_size=10000")  # 10MB cache
-                    self._connection.execute("PRAGMA temp_store=MEMORY")
-                conn = self._connection
+        with self._connection_lock:
+            if self._connection is None:
+                self._connection = sqlite3.connect(
+                    self.db_path,
+                    check_same_thread=False,  # Permitir uso em múltiplas threads
+                    timeout=10.0
+                )
+                self._connection.row_factory = sqlite3.Row
+                # Otimizações SQLite
+                self._connection.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging
+                self._connection.execute("PRAGMA synchronous=NORMAL")  # Balance performance/safety
+                self._connection.execute("PRAGMA cache_size=10000")  # 10MB cache
+                self._connection.execute("PRAGMA temp_store=MEMORY")
+            conn = self._connection
+            try:
                 yield conn
-        except Exception as e:
-            if conn:
+            except Exception:
                 conn.rollback()
-            raise e
-    
+                raise
+
     def close_connection(self):
         """Fecha a conexão persistente"""
         with self._connection_lock:
@@ -451,6 +460,44 @@ class DatabaseManager(ClientOperationsMixin):
             
             conn.commit()
 
+            for table, name, kind in [
+                ("repairs", "technical_notes", "TEXT"), ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
+                ("repairs", "due_date", "TEXT"), ("repairs", "warranty_until", "TEXT"),
+                ("components", "location", "TEXT"), ("components", "minimum", "INTEGER DEFAULT 5"),
+            ]:
+                if name not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS movements(
+                    id INTEGER PRIMARY KEY, code TEXT, delta INTEGER, balance INTEGER,
+                    reason TEXT, created TEXT DEFAULT (datetime('now','localtime')));
+                CREATE INDEX IF NOT EXISTS idx_movements_code_id ON movements(code, id);
+                CREATE INDEX IF NOT EXISTS idx_repairs_client_date ON repairs(client_id, date, id);
+                CREATE INDEX IF NOT EXISTS idx_components_name_nocase ON components(name COLLATE NOCASE, id);
+                CREATE INDEX IF NOT EXISTS idx_equipment_history ON repairs(upper(trim(device_imei)), date DESC, id DESC);
+                CREATE INDEX IF NOT EXISTS idx_repairs_paid_at ON repairs(paid_at);
+                CREATE TRIGGER IF NOT EXISTS stock_change AFTER UPDATE OF qty ON components
+                WHEN NEW.qty != OLD.qty BEGIN
+                    SELECT CASE WHEN NEW.qty < 0 THEN RAISE(ABORT,'Stock negativo') END;
+                    INSERT INTO movements(code,delta,balance,reason)
+                    VALUES(NEW.code, NEW.qty-OLD.qty,NEW.qty,'Alteração');
+                END;
+                CREATE TRIGGER IF NOT EXISTS stock_initial AFTER INSERT ON components BEGIN
+                    SELECT CASE WHEN NEW.qty < 0 THEN RAISE(ABORT,'Stock negativo') END;
+                    INSERT INTO movements(code,delta,balance,reason) VALUES(NEW.code,NEW.qty,NEW.qty,'Inicial');
+                END;
+                CREATE TRIGGER IF NOT EXISTS payment_time AFTER UPDATE OF payment_status ON repairs
+                WHEN NEW.payment_status != OLD.payment_status BEGIN
+                    UPDATE repairs SET paid_at=CASE WHEN NEW.payment_status='Pago'
+                    THEN datetime('now','localtime') END WHERE id=NEW.id;
+                END;
+                CREATE TRIGGER IF NOT EXISTS payment_initial AFTER INSERT ON repairs
+                WHEN NEW.payment_status='Pago' BEGIN
+                    UPDATE repairs SET paid_at=datetime('now','localtime') WHERE id=NEW.id;
+                END;
+                PRAGMA user_version=1;
+            """)
+
     def _rename_custo_to_preco_compra(self, conn: sqlite3.Connection) -> None:
         """
         Migra a coluna 'custo' para 'preco_compra' na tabela components.
@@ -596,33 +643,15 @@ class DatabaseManager(ClientOperationsMixin):
             rows = cursor.fetchall()
             return [dict(row) for row in rows]
 
-    def search_stock_smart(self, query: str, limit: int = 10) -> List[Dict]:
-        """
-        Pesquisa otimizada para a página de Stock.
-        
-        - Se query estiver vazia, retorna lista vazia (não carrega toda a tabela).
-        - Caso contrário, faz LIKE em código e nome (\"contains\" case-insensitive)
-          e limita o número de resultados.
-        """
-        if not query:
-            return []
-        
+    def search_stock_smart(self, query, limit=10, offset=0, low=False):
+        pattern = f"%{query}%"
         with self.get_connection() as conn:
-            cursor = conn.cursor()
-            # Contém em qualquer posição + case-insensitive
-            pattern = f"%{query}%"
-            cursor.execute(
-                """
-                SELECT * FROM components
-                WHERE LOWER(code) LIKE LOWER(?) OR LOWER(name) LIKE LOWER(?)
-                ORDER BY name
-                LIMIT ?
-                """,
-                (pattern, pattern, limit)
-            )
-            rows = cursor.fetchall()
-            return [dict(row) for row in rows]
-    
+            return [dict(row) for row in conn.execute("""
+                SELECT * FROM components WHERE (code LIKE ? OR name LIKE ? OR supplier LIKE ?
+                OR supplier_ref LIKE ? OR location LIKE ?) AND (?=0 OR qty < minimum)
+                ORDER BY code = ? DESC, name, id LIMIT ? OFFSET ?
+            """, (pattern, pattern, pattern, pattern, pattern, low, query, limit, offset))]
+
     def get_component_by_id(self, component_id: int) -> Optional[Dict]:
         """Retorna um componente pelo ID"""
         with self.get_connection() as conn:
@@ -639,6 +668,25 @@ class DatabaseManager(ClientOperationsMixin):
             row = cursor.fetchone()
             return dict(row) if row else None
     
+    def repair_parts(self, text):
+        """Resolve only the references on this repair, preserving legacy codes and order."""
+        with self.get_connection() as conn:
+            codes = None
+            if text and "(" in text:
+                codes = [r[0] for r in conn.execute("SELECT code FROM components")]
+            parts = self._parse_used_parts(text, valid_codes=codes)
+            found = {}
+            for column, kind in (("id", int), ("code", str)):
+                keys = list({ref for ref, _ in parts if isinstance(ref, kind)})
+                for start in range(0, len(keys), 500):
+                    batch = keys[start:start + 500]
+                    marks = ",".join("?" for _ in batch)
+                    rows = conn.execute(
+                        f"SELECT id, code, name, price FROM components WHERE {column} IN ({marks})", batch
+                    )
+                    found.update((row[column], dict(row)) for row in rows)
+            return [(ref, qty, found.get(ref)) for ref, qty in parts]
+
     def _parse_used_parts(self, used_parts_str: str, valid_codes: Optional[List[str]] = None) -> List[tuple]:
         """
         Parse used_parts string para extrair (id, qty) tuples ou (code, qty) para compatibilidade
@@ -1035,6 +1083,7 @@ class DatabaseManager(ClientOperationsMixin):
         warranty_number: str = "",
         horas_teste: float = 0.0,
         preco_hora_teste: float = 0.0,
+        selected_client_id=None, due_date=None, warranty_until=None, clear_draft=False, expected_vat=None,
     ) -> int:
         """
         Cria/atualiza o cliente, regista a reparacao e abate stock numa unica transacao.
@@ -1043,14 +1092,15 @@ class DatabaseManager(ClientOperationsMixin):
         with self.get_connection() as conn:
             cursor = conn.cursor()
 
-            cursor.execute("SELECT id FROM clients WHERE phone = ?", (phone,))
+            cursor.execute("SELECT * FROM clients WHERE phone = ?", (phone,))
             existing_client = cursor.fetchone()
+            if selected_client_id is not None and (not existing_client or existing_client["id"] != selected_client_id):
+                raise ValueError("O telefone mudou. Confirme a ficha em Clientes.")
             if existing_client:
                 client_id = existing_client["id"]
-                cursor.execute(
-                    "UPDATE clients SET name = ?, nif = ?, address = ? WHERE id = ?",
-                    (client, nif, address, client_id)
-                )
+                if any(value and value.strip().casefold() != (existing_client[key] or "").strip().casefold()
+                       for key, value in (("name", client), ("nif", nif), ("address", address))):
+                    raise ValueError("Este telefone pertence a outra ficha ou os dados diferem. Confirme em Clientes.")
             else:
                 cursor.execute(
                     "INSERT INTO clients (name, phone, nif, address) VALUES (?, ?, ?, ?)",
@@ -1065,6 +1115,19 @@ class DatabaseManager(ClientOperationsMixin):
                     raise ValueError("Quantidade de componente invalida.")
                 consumed_by_component[int(comp_id)] = consumed_by_component.get(int(comp_id), 0) + qty
 
+            listed = {}
+            for ref, qty in self._parse_used_parts(used_parts):
+                if not isinstance(ref, int):
+                    part = self.get_component_by_code(ref)
+                    if not part:
+                        raise ValueError(f"Componente desconhecido: {ref}")
+                    ref = part["id"]
+                listed[ref] = listed.get(ref, 0) + qty
+            if listed != consumed_by_component:
+                raise ValueError("Os componentes da obra não coincidem com o movimento de stock.")
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
+            start_movement = conn.execute("SELECT coalesce(max(id),0) FROM movements").fetchone()[0]
             for comp_id, qty in consumed_by_component.items():
                 cursor.execute(
                     """
@@ -1090,29 +1153,28 @@ class DatabaseManager(ClientOperationsMixin):
                 (client, description, used_parts, total, date_str, payment_status, hours_worked, client_id, problem_summary, device_imei, repair_status, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste)
             )
             repair_id = cursor.lastrowid
+            conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
+            conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Obra #{repair_id}", start_movement))
+            net = pricing.freeze(self, conn, repair_id, expected_vat)
+            if clear_draft and net != pricing.money(total):
+                raise ValueError("Os preços mudaram. Atualize os componentes antes de guardar.")
+            if clear_draft:
+                conn.execute("DELETE FROM settings WHERE key='draft'")
             conn.commit()
             return repair_id
     
-    def update_repair_payment_status(self, repair_id: int, payment_status: str) -> bool:
-        """
-        Atualiza o estado de pagamento de uma reparação
-        
-        Args:
-            repair_id: ID da reparação
-            payment_status: Novo estado ("Pago" ou "Pendente")
-        
-        Returns:
-            True se sucesso
-        """
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                "UPDATE repairs SET payment_status = ? WHERE id = ?",
-                (payment_status, repair_id)
-            )
-            conn.commit()
-            return cursor.rowcount > 0
-    
+    def update_repair_payment_status(self, repair_id: int, payment_status: str, expected=None) -> bool:
+        """Only apply a payment confirmed against the current job and amount."""
+        if payment_status not in ("Pago", "Pendente"):
+            raise ValueError("Estado de pagamento inválido.")
+        sql = "UPDATE repairs SET payment_status=? WHERE id=?"
+        args = [payment_status, repair_id]
+        if expected is not None:
+            sql += " AND client_id IS ? AND payment_status IS ? AND paid_at IS ? AND total IS ?"
+            args.extend(expected[key] for key in ("client_id", "payment_status", "paid_at", "total"))
+        with self.get_connection() as conn, conn:
+            return conn.execute(sql, args).rowcount == 1
+
     def toggle_payment_status(self, repair_id: int) -> str:
         """
         Alterna o estado de pagamento de uma reparação
@@ -1146,7 +1208,7 @@ class DatabaseManager(ClientOperationsMixin):
         
         Args:
             repair_id: ID da reparação
-            new_status: Novo estado ("Em Análise", "Aguardar Peças", "Pronto a Entregar")
+            new_status: Novo estado ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
         
         Returns:
             True se sucesso
@@ -1160,7 +1222,7 @@ class DatabaseManager(ClientOperationsMixin):
             conn.commit()
             return cursor.rowcount > 0
     
-    def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any]) -> bool:
+    def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any], *, original=None, confirmed_net=None, expected_vat=None) -> bool:
         """
         Atualiza dados de uma reparação com validação de stock
         
@@ -1183,46 +1245,27 @@ class DatabaseManager(ClientOperationsMixin):
             with self.get_connection() as conn:
                 cursor = conn.cursor()
                 
-                # 1. Obter dados originais da reparação
-                cursor.execute("SELECT used_parts FROM repairs WHERE id = ?", (repair_id,))
-                row = cursor.fetchone()
-                if not row:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN IMMEDIATE")
+                current = self.get_repair_by_id(repair_id)
+                if not current:
                     raise ValueError(f"Reparação {repair_id} não encontrada")
-                
-                # sqlite3.Row doesn't have .get(), use index access
-                # Since we're selecting a single column, use row[0] and handle None
-                old_used_parts_str = row[0] if row[0] else ""
-                
-                # 2. Parse componentes antigos e novos
-                old_components = self._parse_used_parts(old_used_parts_str)
-                new_used_parts_str = new_data_dict.get("used_parts", "")
-                new_components = self._parse_used_parts(new_used_parts_str)
-                
-                # 3. Normalizar para IDs: converter códigos para IDs se necessário
-                def normalize_to_ids(components_list):
-                    """Converte lista de (id_or_code, qty) para (id, qty)"""
-                    normalized = []
-                    for id_or_code, qty in components_list:
-                        if isinstance(id_or_code, int):
-                            # Já é um ID
-                            normalized.append((id_or_code, qty))
-                        else:
-                            # É um código, buscar ID
-                            component = self.get_component_by_code(id_or_code)
-                            if component:
-                                normalized.append((component.get("id"), qty))
-                            # Se não encontrar, ignorar (componente pode ter sido removido)
-                    return normalized
-                
-                old_components_normalized = normalize_to_ids(old_components)
-                new_components_normalized = normalize_to_ids(new_components)
-                
+                if original is not None and current != original:
+                    raise ValueError("Esta obra foi alterada. Volte a abrir a ficha antes de guardar.")
+
+                old_components_normalized = new_components_normalized = []
+                if "used_parts" in new_data_dict:
+                    old_components_normalized = self._checked_stock(current["used_parts"], current["pricing"])
+                    new_components_normalized = self._checked_stock(new_data_dict["used_parts"])
+
                 # 4. Criar dicionários para facilitar lookup (usando IDs)
                 old_dict = {}
                 for comp_id, qty in old_components_normalized:
                     old_dict[comp_id] = old_dict.get(comp_id, 0) + qty
                 new_dict = {}
                 for comp_id, qty in new_components_normalized:
+                    if qty <= 0:
+                        raise ValueError("Quantidade inválida.")
                     new_dict[comp_id] = new_dict.get(comp_id, 0) + qty
                 
                 # 5. Calcular delta e validar stock
@@ -1243,23 +1286,12 @@ class DatabaseManager(ClientOperationsMixin):
                         continue
 
                     components_by_id[comp_id] = component
-                    if component:
-                        # Buscar componente por ID
-                        cursor.execute("SELECT id, name, qty FROM components WHERE id = ?", (comp_id,))
-                        component = cursor.fetchone()
-                        if not component:
-                            raise ValueError(f"Componente ID {comp_id} não encontrado na base de dados")
-                        
-                        # component is a dict, so .get() is safe
-                        current_stock = component["qty"]
-                        component_name = component["name"]
-                        
-                        if qty_needed > 0 and current_stock < qty_needed:
-                            raise ValueError(
-                                f"Stock insuficiente para '{component_name}'. "
-                                f"Só existem {current_stock} unidades, mas são necessárias {qty_needed}."
-                            )
-                
+                    if qty_needed > component["qty"]:
+                        raise ValueError(
+                            f"Stock insuficiente para {component['name']}. "
+                            f"Disponível {component['qty']} un. · necessário {qty_needed} un."
+                        )
+
                 # 6. Se validação passou, atualizar stock
                 for comp_id in all_ids:
                     old_qty = old_dict.get(comp_id, 0)
@@ -1280,13 +1312,16 @@ class DatabaseManager(ClientOperationsMixin):
                     if cursor.rowcount == 0:
                         raise ValueError(f"Componente ID {comp_id} nao encontrado na base de dados")
                 
+                    conn.execute("UPDATE movements SET reason=? WHERE id=(SELECT max(id) FROM movements)",
+                                 (f"Edição da obra #{repair_id}",))
+
                 # 6. Atualizar reparação
                 set_clauses = []
                 values = []
                 
                 allowed_fields = [
                     'device_imei', 'problem_summary', 'description', 
-                    'hours_worked', 'used_parts', 'total',
+                    'hours_worked', 'used_parts',
                     'electricity_hours', 'package_weight', 'transport_cost',
                     'labor_type', 'warranty_number', 'horas_teste', 'preco_hora_teste'
                 ]
@@ -1297,11 +1332,17 @@ class DatabaseManager(ClientOperationsMixin):
                         values.append(value)
                 
                 if not set_clauses:
+                    conn.rollback()
                     return False
                 
                 values.append(repair_id)
                 sql = f"UPDATE repairs SET {', '.join(set_clauses)} WHERE id = ?"
                 cursor.execute(sql, values)
+                if {"used_parts","hours_worked","labor_type","electricity_hours","transport_cost",
+                    "horas_teste","preco_hora_teste"} & new_data_dict.keys():
+                    net = pricing.freeze(self, conn, repair_id, expected_vat)
+                    if confirmed_net is not None and net != confirmed_net:
+                        raise ValueError("O preço mudou. Reabra a obra para rever o orçamento.")
                 conn.commit()
                 
                 return cursor.rowcount > 0
@@ -1313,116 +1354,59 @@ class DatabaseManager(ClientOperationsMixin):
             raise ValueError(f"Erro ao atualizar reparação: {str(e)}")
     
     def update_repair_data(self, repair_id: int, new_data_dict: Dict[str, Any]) -> bool:
-        """
-        Atualiza dados de uma reparação com base num dicionário de campos
-        
-        Args:
-            repair_id: ID da reparação
-            new_data_dict: Dicionário com campos a atualizar:
-                - device_imei: IMEI ou Número de Série do dispositivo
-                - problem_summary: Tipo de equipamento
-                - description: Descrição completa da reparação
-                - hours_worked: Horas de mão de obra
-                - used_parts: Componentes utilizados (string formatada)
-                - total: Custo total (será recalculado se necessário)
-                - Outros campos conforme necessário
-        
-        Returns:
-            True se sucesso, False caso contrário
-        """
-        if not new_data_dict:
-            return False
-        
-        try:
-            with self.get_connection() as conn:
-                cursor = conn.cursor()
-                
-                # Construir query dinâmica baseada nos campos fornecidos
-                set_clauses = []
-                values = []
-                
-                # Campos permitidos para atualização
-                allowed_fields = [
-                    'device_imei', 'problem_summary', 'description', 
-                    'hours_worked', 'used_parts', 'total',
-                    'electricity_hours', 'package_weight', 'transport_cost',
-                    'labor_type', 'warranty_number', 'horas_teste', 'preco_hora_teste'
-                ]
-                
-                for field, value in new_data_dict.items():
-                    if field in allowed_fields:
-                        set_clauses.append(f"{field} = ?")
-                        values.append(value)
-                
-                if not set_clauses:
-                    return False  # Nenhum campo válido para atualizar
-                
-                # Adicionar repair_id para WHERE clause
-                values.append(repair_id)
-                
-                # Executar UPDATE
-                sql = f"UPDATE repairs SET {', '.join(set_clauses)} WHERE id = ?"
-                cursor.execute(sql, values)
-                conn.commit()
-                
-                return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Erro ao atualizar dados da reparação: {str(e)}")
-            return False
-    
-    def delete_repair(self, repair_id: int) -> bool:
-        """
-        Remove uma reparação e restaura o stock dos componentes utilizados
-        
-        Args:
-            repair_id: ID da reparação
-        
-        Returns:
-            True se sucesso
-        """
-        try:
-            with self.get_connection() as conn:
-                cursor = conn.cursor()
-                
-                # 1. Obter dados da reparação antes de apagar
-                cursor.execute("SELECT used_parts FROM repairs WHERE id = ?", (repair_id,))
-                row = cursor.fetchone()
-                
-                if not row:
-                    return False  # Reparação não encontrada
-                
-                # sqlite3.Row doesn't have .get(), use index access
-                # Since we're selecting a single column, use row[0] and handle None
-                used_parts_str = row[0] if row[0] else ""
-                
-                # 2. Parse componentes e restaurar stock
-                if used_parts_str and used_parts_str.strip() and used_parts_str.strip() != "Nenhum":
-                    components = self._parse_used_parts(used_parts_str)
-                    
-                    for id_or_code, qty in components:
-                        # Determinar se é ID ou código
-                        if isinstance(id_or_code, int):
-                            # É um ID, buscar diretamente
-                            component = self.get_component_by_id(id_or_code)
-                        else:
-                            # É um código (formato antigo), buscar por código
-                            component = self.get_component_by_code(id_or_code)
-                        
-                        if component:
-                            component_id = component.get("id")
-                            cursor.execute(
-                                "UPDATE components SET qty = qty + ? WHERE id = ?",
-                                (qty, component_id)
-                            )
-                
-                # 3. Apagar reparação
-                cursor.execute("DELETE FROM repairs WHERE id = ?", (repair_id,))
-                conn.commit()
-                return cursor.rowcount > 0
-        except Exception as e:
-            print(f"Erro ao apagar reparação e restaurar stock: {str(e)}")
-            return False
-    
+        """Compatibilidade com os chamadores antigos, sem contornar as regras de stock."""
+        return self.update_repair_with_stock_validation(repair_id, new_data_dict)
+
+    def _checked_stock(self, used, pricing_snapshot=None):
+        """Refuse partial matches from the tolerant parser used for displaying old jobs."""
+        remaining = (used or "").strip()
+        if remaining == "Nenhum":
+            remaining = ""
+        error = "Não foi possível confirmar todos os componentes. Verifique a obra e o stock."
+        parts = self.repair_parts(remaining)
+        stock = []
+        for index, (ref, qty, component) in enumerate(parts):
+            if not component or qty <= 0:
+                raise ValueError(error)
+            pattern = rf"{ref}\s*:\s*{qty}" if isinstance(ref, int) else rf"{re.escape(ref)}\s*\({qty}x?\)"
+            separator = r"\s*,\s*" if index + 1 < len(parts) else r"\s*$"
+            match = re.match(pattern + separator, remaining)
+            if not match:
+                raise ValueError(error)
+            remaining = remaining[match.end():]
+            stock.append((component["id"], qty))
+        if remaining:
+            raise ValueError(error)
+        if pricing_snapshot:
+            import json
+
+            try:
+                frozen = [(item["id"], item["qty"]) for item in json.loads(pricing_snapshot)["parts"]]
+            except (TypeError, KeyError, ValueError) as exc:
+                raise ValueError(error) from exc
+            if sorted(frozen) != sorted(stock):
+                raise ValueError(error)
+        return stock
+
+    def delete_repair(self, repair_id: int, expected=None) -> bool:
+        """Restore all stock and delete the job in a single transaction."""
+        with self.get_connection() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone()
+            if row is None:
+                return False
+            if expected is not None and any(
+                row[key] != expected[key] for key in ("client_id", "payment_status", "paid_at", "total", "used_parts")
+            ):
+                raise ValueError("A obra foi alterada. Volte a abrir a ficha.")
+            stock = self._checked_stock(row["used_parts"], row["pricing"])
+            if stock:
+                last = conn.execute("SELECT coalesce(max(id), 0) FROM movements").fetchone()[0]
+                conn.executemany("UPDATE components SET qty=qty+? WHERE id=?", [(n, cid) for cid, n in stock])
+                conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Reposição da obra #{repair_id}", last))
+            conn.execute("DELETE FROM repairs WHERE id=?", (repair_id,))
+            return True
+
     def get_repair_by_id(self, repair_id: int) -> Optional[Dict]:
         """Obtém uma reparação por ID."""
         with self.get_connection() as conn:
@@ -1437,14 +1421,14 @@ class DatabaseManager(ClientOperationsMixin):
         status_filter: Optional[str] = None,
         date_start: Optional[str] = None,
         date_end: Optional[str] = None,
-        limit: int = 50
+        limit: int = 50, offset: int = 0
     ) -> List[Dict]:
         """
         Retorna todas as reparações ordenadas por data (mais recente primeiro)
         
         Args:
             payment_filter: Filtro opcional por status de pagamento ("Pago" ou "Pendente")
-            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Peças", "Pronto a Entregar")
+            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
             date_start: Data início (YYYY-MM-DD) para filtrar por intervalo (opcional)
             date_end: Data fim (YYYY-MM-DD) para filtrar por intervalo (opcional)
             limit: Limite máximo de linhas a devolver (padrão: 50)
@@ -1465,8 +1449,9 @@ class DatabaseManager(ClientOperationsMixin):
                 params.append(payment_filter)
             
             if status_filter and status_filter != "All":
-                conditions.append("repair_status = ?")
-                params.append(status_filter)
+                values = stage_values(status_filter)
+                conditions.append("repair_status IN (" + ",".join("?" for _ in values) + ")")
+                params.extend(values)
             
             # Filtro por datas (comparar apenas YYYY-MM-DD; a coluna date pode ter hora)
             if date_start:
@@ -1479,8 +1464,8 @@ class DatabaseManager(ClientOperationsMixin):
             if conditions:
                 query += " WHERE " + " AND ".join(conditions)
             
-            query += " ORDER BY date DESC LIMIT ?"
-            params.append(limit)
+            query += " ORDER BY date DESC, id DESC LIMIT ? OFFSET ?"
+            params.extend((limit, offset))
             
             cursor.execute(query, params)
             rows = cursor.fetchall()
@@ -1493,7 +1478,7 @@ class DatabaseManager(ClientOperationsMixin):
         status_filter: Optional[str] = None,
         date_start: Optional[str] = None,
         date_end: Optional[str] = None,
-        limit: int = 50
+        limit: int = 50, offset: int = 0
     ) -> List[Dict]:
         """
         Pesquisa reparações (super search) por:
@@ -1506,7 +1491,7 @@ class DatabaseManager(ClientOperationsMixin):
         Args:
             search_term: Termo de pesquisa
             payment_filter: Filtro opcional por status de pagamento ("Pago" ou "Pendente")
-            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Peças", "Pronto a Entregar")
+            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
             date_start: Data início (YYYY-MM-DD) para filtrar por intervalo (opcional)
             date_end: Data fim (YYYY-MM-DD) para filtrar por intervalo (opcional)
             limit: Limite máximo de linhas a devolver (padrão: 50)
@@ -1547,8 +1532,9 @@ class DatabaseManager(ClientOperationsMixin):
                 params.append(payment_filter)
             
             if status_filter and status_filter != "All":
-                query += " AND r.repair_status = ?"
-                params.append(status_filter)
+                values = stage_values(status_filter)
+                query += " AND r.repair_status IN (" + ",".join("?" for _ in values) + ")"
+                params.extend(values)
             
             if date_start:
                 query += " AND substr(r.date, 1, 10) >= ?"
@@ -1557,8 +1543,8 @@ class DatabaseManager(ClientOperationsMixin):
                 query += " AND substr(r.date, 1, 10) <= ?"
                 params.append(date_end)
             
-            query += " ORDER BY r.date DESC LIMIT ?"
-            params.append(limit)
+            query += " ORDER BY r.date DESC, r.id DESC LIMIT ? OFFSET ?"
+            params.extend((limit, offset))
             
             cursor.execute(query, params)
             rows = cursor.fetchall()
@@ -1641,7 +1627,7 @@ class DatabaseManager(ClientOperationsMixin):
             return False
     
     # ========== EXPORTAÇÃO / IMPORTAÇÃO MASTER (EXCEL) ==========
-    def _read_excel_sheet(self, filename: str, preferred_sheet: str, dtype: Optional[Dict] = None, converters: Optional[Dict] = None) -> pd.DataFrame:
+    def _read_excel_sheet(self, filename: str, preferred_sheet: str, dtype: Optional[Dict] = None, converters: Optional[Dict] = None) -> "pd.DataFrame":
         """
         Lê um ficheiro Excel e devolve o DataFrame da folha pretendida.
         Se a folha especificada não existir, devolve a primeira folha.
@@ -1652,9 +1638,11 @@ class DatabaseManager(ClientOperationsMixin):
             dtype: Dicionário opcional de tipos de dados para colunas (ex: {'Código': str})
             converters: Dicionário opcional de funções conversoras para colunas (ex: {'Código': force_text})
         """
-        xls = pd.ExcelFile(filename, engine="openpyxl")
-        sheet_name = preferred_sheet if preferred_sheet in xls.sheet_names else xls.sheet_names[0]
-        return pd.read_excel(xls, sheet_name=sheet_name, dtype=dtype, converters=converters)
+        import pandas as pd
+
+        with pd.ExcelFile(filename, engine="openpyxl") as xls:
+            sheet_name = preferred_sheet if preferred_sheet in xls.sheet_names else xls.sheet_names[0]
+            return pd.read_excel(xls, sheet_name=sheet_name, dtype=dtype, converters=converters)
     
     def _map_row_to_db(self, row, mapping_dict: Dict[str, str]) -> Dict[str, Any]:
         """
@@ -1669,6 +1657,8 @@ class DatabaseManager(ClientOperationsMixin):
         """
         # Inverter o mapeamento: {'ID': 'id', 'Nome': 'name', ...}
         inv_map = {v: k for k, v in mapping_dict.items()}
+        if mapping_dict is REPAIRS_MAP:
+            inv_map.update({"Peças Utilizadas": "used_parts", "Pecas Utilizadas": "used_parts"})
         db_data = {}
         
         for excel_header, value in row.items():
@@ -1690,6 +1680,8 @@ class DatabaseManager(ClientOperationsMixin):
         - Stock
         - Reparacoes
         """
+        import pandas as pd
+
         try:
             with self.get_connection() as conn:
                 # Clientes
@@ -1961,6 +1953,8 @@ class DatabaseManager(ClientOperationsMixin):
         
         Usa SQL dinâmico para atualizar todas as colunas presentes no Excel.
         """
+        import pandas as pd
+
         df = self._read_excel_sheet(filename, "Clientes")
         
         # Normalizar nomes de colunas para lookup flexível (fallback)
@@ -2097,6 +2091,8 @@ class DatabaseManager(ClientOperationsMixin):
         CRITICAL: Preserva códigos exatamente como aparecem no Excel, sem conversões automáticas.
         """
         # STEP 1: Define converter function to force text conversion at read time
+        import pandas as pd
+
         def force_text(val):
             """Force any value to be treated as text string"""
             if val is None or pd.isna(val):
@@ -2378,6 +2374,8 @@ class DatabaseManager(ClientOperationsMixin):
         Upsert por ID (repairs.id) usando INSERT OR REPLACE.
         Usa SQL dinâmico para atualizar todas as colunas presentes no Excel.
         """
+        import pandas as pd
+
         df = self._read_excel_sheet(filename, "Reparacoes")
         
         # Normalizar nomes de colunas para lookup flexível (fallback)
@@ -2424,15 +2422,6 @@ class DatabaseManager(ClientOperationsMixin):
                     
                     # Log verbose
                     row_num = idx + 2  # +2 porque Excel começa em linha 1 e tem header
-                    client_name = db_data.get('client') or get_column(["client", "cliente", "Cliente"])
-                    if client_name:
-                        client_name = clean_value(row[client_name] if isinstance(client_name, str) else client_name) or ""
-                    else:
-                        client_name = ""
-                    
-                    # ---------------------------------------------------------
-                    # DIRECT SQL LOOKUP: Extract client name and find/create in DB
-                    # ---------------------------------------------------------
                     # Step 1: Extract client name from Excel row
                     client_col = get_column(["client", "cliente", "Cliente", "Nome Cliente"])
                     if client_col:
@@ -2533,8 +2522,6 @@ class DatabaseManager(ClientOperationsMixin):
                         cleaned_data['date'] = datetime.now().strftime("%Y-%m-%d")
                     if 'total' not in cleaned_data or cleaned_data['total'] is None:
                         cleaned_data['total'] = 0.0
-                    if 'repair_status' not in cleaned_data or not cleaned_data['repair_status']:
-                        cleaned_data['repair_status'] = "Em Análise"
                     if 'payment_status' not in cleaned_data or not cleaned_data['payment_status']:
                         cleaned_data['payment_status'] = "Pendente"
                     
@@ -2567,6 +2554,12 @@ class DatabaseManager(ClientOperationsMixin):
                         col_list = ", ".join(cols)
                         
                         if exists:
+                            original = conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone()
+                            if original["pricing"] and any(
+                                k in filtered_data and filtered_data[k] != original[k] for k in (
+                                    "total", "used_parts", "hours_worked", "labor_type", "transport_cost",
+                                    "electricity_hours", "horas_teste", "preco_hora_teste")):
+                                raise ValueError("Altere os valores da obra no histórico.")
                             # UPDATE: usar UPDATE em vez de INSERT OR REPLACE para manter controle
                             set_clause = ", ".join([f"{col} = ?" for col in cols if col != 'id'])
                             update_values = [filtered_data[c] for c in cols if c != 'id']
@@ -2599,168 +2592,22 @@ class DatabaseManager(ClientOperationsMixin):
 
     # ========== SISTEMA DE BACKUP ==========
     
-    def create_backup(self) -> bool:
-        """
-        Cria um backup automático da base de dados
-        
-        Returns:
-            True se backup foi criado com sucesso
-        """
+    def create_backup(self, full=False):
         try:
-            # Garantir que o ficheiro da base de dados existe
-            if not os.path.exists(self.db_path):
-                print("Aviso: Ficheiro de base de dados não encontrado para backup")
-                return False
-            
-            # Determinar diretório do projeto (raiz) usando get_base_path()
-            project_root = get_base_path()
-            
-            # Criar pasta backups se não existir
-            backups_dir = os.path.join(project_root, "backups")
-            os.makedirs(backups_dir, exist_ok=True)
-            
-            # Gerar nome do ficheiro com timestamp
-            timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M")
-            backup_filename = f"backup_loja_{timestamp}.db"
-            backup_path = os.path.join(backups_dir, backup_filename)
-            
-            # Criar backup consistente mesmo quando SQLite esta em WAL.
-            with self.get_connection() as source_conn:
-                try:
-                    source_conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
-                except Exception:
-                    pass
-                backup_conn = sqlite3.connect(backup_path)
-                try:
-                    source_conn.backup(backup_conn)
-                finally:
-                    backup_conn.close()
-            
-            # Limpar backups antigos (opcional - mais de 30 dias)
-            self._clean_old_backups(backups_dir, days=30)
-            
-            print(f"Backup criado com sucesso: {backup_filename}")
+            recovery.backup(self, full)
             return True
-        
-        except Exception as e:
-            print(f"Erro ao criar backup: {str(e)}")
+        except Exception as exc:
+            self.backup_error = str(exc)
             return False
-    
-    def _clean_old_backups(self, backups_dir: str, days: int = 30):
-        """
-        Remove backups mais antigos que o número de dias especificado
-        
-        Args:
-            backups_dir: Diretório onde estão os backups
-            days: Número de dias para manter (padrão: 30)
-        """
-        try:
-            if not os.path.exists(backups_dir):
-                return
-            
-            cutoff_date = datetime.now() - timedelta(days=days)
-            deleted_count = 0
-            
-            for filename in os.listdir(backups_dir):
-                if not filename.startswith("backup_loja_") or not filename.endswith(".db"):
-                    continue
-                
-                file_path = os.path.join(backups_dir, filename)
-                
-                # Obter data de modificação do ficheiro
-                file_mtime = datetime.fromtimestamp(os.path.getmtime(file_path))
-                
-                # Se ficheiro é mais antigo que cutoff_date, apagar
-                if file_mtime < cutoff_date:
-                    try:
-                        os.remove(file_path)
-                        deleted_count += 1
-                    except Exception:
-                        pass  # Ignorar erros ao apagar ficheiros individuais
-            
-            if deleted_count > 0:
-                print(f"Limpeza: {deleted_count} backup(s) antigo(s) removido(s)")
-        
-        except Exception:
-            pass  # Ignorar erros na limpeza
-    
-    def restore_backup(self, backup_file_path: str) -> bool:
-        """
-        Restaura a base de dados a partir de um ficheiro de backup
-        
-        Args:
-            backup_file_path: Caminho completo para o ficheiro de backup
-        
-        Returns:
-            True se restauro foi bem-sucedido, False caso contrário
-        """
-        try:
-            # Validar que o ficheiro de backup existe
-            if not os.path.exists(backup_file_path):
-                print(f"Erro: Ficheiro de backup não encontrado: {backup_file_path}")
-                return False
-            
-            # Validar que é um ficheiro .db
-            if not backup_file_path.endswith('.db'):
-                print("Erro: Ficheiro de backup deve ter extensão .db")
-                return False
-            
-            # Fechar conexão explicitamente para evitar "File is locked"
-            self.close_connection()
-            
-            # Pequeno delay para garantir que a conexão foi fechada
-            import time
-            time.sleep(0.2)
-            
-            # Verificar se ainda há conexões abertas (tentar novamente se necessário)
-            if os.path.exists(self.db_path):
-                try:
-                    # Tentar abrir o ficheiro em modo exclusivo para verificar se está bloqueado
-                    test_conn = sqlite3.connect(self.db_path, timeout=1.0)
-                    test_conn.close()
-                except sqlite3.OperationalError:
-                    # Se ainda estiver bloqueado, esperar mais um pouco
-                    time.sleep(0.5)
-            
-            # Remover ficheiros WAL/SHM antigos para evitar misturar estado antigo com a BD restaurada
-            for suffix in ("-wal", "-shm"):
-                sidecar_path = self.db_path + suffix
-                if os.path.exists(sidecar_path):
-                    try:
-                        os.remove(sidecar_path)
-                    except Exception:
-                        pass
 
-            # Copiar ficheiro de backup sobre a base de dados atual
-            shutil.copyfile(backup_file_path, self.db_path)
-            
-            # Re-estabelecer conexão
-            # Resetar flag de inicialização para forçar nova conexão
-            if hasattr(self, '_initialized'):
-                # Criar nova conexão
-                with self._connection_lock:
-                    if self._connection:
-                        try:
-                            self._connection.close()
-                        except:
-                            pass
-                    self._connection = None
-                
-                # Re-inicializar base de dados (garantir schema correto)
-                self.init_database()
-            
-            print(f"Backup restaurado com sucesso de: {os.path.basename(backup_file_path)}")
+    def restore_backup(self, backup_file_path, expected=None):
+        try:
+            recovery.restore(self, backup_file_path, expected)
             return True
-        
-        except Exception as e:
-            print(f"Erro ao restaurar backup: {str(e)}")
-            # Tentar re-estabelecer conexão mesmo em caso de erro
-            try:
-                self.init_database()
-            except:
-                pass
+        except Exception as exc:
+            self.backup_error = str(exc)
             return False
-    
+
     # ========== ESTATÍSTICAS DO DASHBOARD ==========
     
     def get_dashboard_stats(self) -> Dict:

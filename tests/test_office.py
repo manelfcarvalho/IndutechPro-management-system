@@ -1,0 +1,100 @@
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+
+from database.db_manager import DatabaseManager
+from database.office import Query, overview, read
+from database.pricing import estimate, quantity
+from scripts.demo import seed
+
+
+class OfficeTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        DatabaseManager._instance = None
+        self.db = DatabaseManager(str(Path(temp.name) / "database" / "demo.db"))
+        seed(self.db)
+
+    def tearDown(self):
+        self.db.close_connection()
+        DatabaseManager._instance = None
+
+    def test_query_by_number_and_accent_insensitive_words(self):
+        self.assertEqual(read(self.db, Query("clients", "#12"))[0][0]["id"], 12)
+        self.assertEqual(read(self.db, Query("clients", "alimentacao ficticio"))[1], 16)
+        self.assertEqual(read(self.db, Query("stock", "rele"))[1], 1)
+        self.assertEqual(read(self.db, Query("client_list", "ficticio 32"))[1], 1)
+
+    def test_duplicate_phone_does_not_replace_client(self):
+        self.db.add_client("Original", "912345678")
+        with self.assertRaisesRegex(ValueError, "telefone"):
+            self.db.add_client("Outro", "912345678")
+        self.assertEqual(read(self.db, Query("client_list", "912345678"))[0][0]["name"], "Original")
+
+    def test_counters_match_lists(self):
+        summary = overview(self.db, 7)
+        self.assertEqual(summary["overdue"], read(self.db, Query("clients", mode="Em atraso"))[1])
+        self.assertEqual(summary["active"], read(self.db, Query("clients", mode="Em curso"))[1])
+        self.assertEqual(summary["low"], read(self.db, Query("stock", mode="A encomendar"))[1])
+        self.assertEqual(len(summary["series"]), 7)
+        self.assertEqual(summary["series"][-1][0], date.today())
+        self.assertEqual(read(self.db, Query("clients", mode="Entregue", payment="Pendente"))[1], 5)
+
+    def test_pagination_dates_and_sorting(self):
+        rows, n, start = read(self.db, Query("clients", order="id", desc=True, offset=100))
+        self.assertEqual((len(rows), n, start), (12, 32, 20))
+        self.assertEqual(rows[-1]["id"], 1)
+        today = str(date.today())
+        self.assertEqual(read(self.db, Query("clients", start=today, end=today))[1], 1)
+
+    def test_search_pages_and_suggestions(self):
+        rows, total, start = read(self.db, Query("clients", "ficticio", order="id", offset=20))
+        self.assertEqual((len(rows), total, start), (12, 32, 20))
+        self.assertEqual([r["id"] for r in rows], list(range(21, 33)))
+        query = Query("clients", "fictício", size=3)
+        self.assertEqual(read(self.db, query, suggestions=True)[0], read(self.db, query)[0])
+        self.assertEqual(read(self.db, Query("clients", "impossivel", offset=50)), ([], 0, 0))
+
+    def test_exact_component_outside_suggestions(self):
+        from ui.pages.service_page import _lookup_rows
+
+        for i in range(7):
+            self.db.add_component(f"ABC-{i}", f"Adaptador {i}", 1, 2)
+        self.db.add_component("ABC", "Zener", 1, 2)
+        suggestions = _lookup_rows(self.db, "stock", "ABC", False)[0]
+        self.assertNotIn("ABC", [row["code"] for row in suggestions])
+        self.assertEqual(_lookup_rows(self.db, "stock", "ABC", True)[0][0]["name"], "Zener")
+        self.assertEqual(_lookup_rows(self.db, "stock", "adaptador", True)[1], 5)
+
+    def test_search_after_change_and_legacy_parts(self):
+        self.assertEqual(read(self.db, Query("stock", "rele"))[1], 1)
+        with self.db.get_connection() as conn:
+            conn.execute("UPDATE components SET name='Pilhas' WHERE id=2")
+            conn.commit()
+        self.assertEqual(read(self.db, Query("stock", "rele"))[1], 0)
+        self.assertEqual(self.db.repair_parts("DEMO-02 (3)")[0][2]["name"], "Pilhas")
+        parts = self.db.repair_parts("2:3,1:2,99999:1")
+        self.assertEqual([(ref, qty) for ref, qty, _ in parts], [(2, 3), (1, 2), (99999, 1)])
+        self.assertIsNone(parts[-1][2])
+        self.assertEqual(parts[0][2]["name"], "Pilhas")
+
+    def test_quote_includes_highest_shipping_bracket(self):
+        rates = {"labor1": 30, "electricity": 0.50, "test": 20}
+        result = estimate(
+            [(2, 10)],
+            "labor1",
+            quantity("1,5", "Horas"),
+            2,
+            9,
+            1,
+            rates,
+            [{"max_weight": 2, "price": 5}, {"max": 5, "price": 10}],
+        )
+        self.assertEqual(result, (20, 45, 1, 10, 20, 96, 22.08, 118.08))
+
+    def test_invalid_inputs_not_silently_discarded(self):
+        for raw in ("nan", "inf", "-0,1", "x", ""):
+            with self.assertRaises(ValueError):
+                quantity(raw, "Horas")

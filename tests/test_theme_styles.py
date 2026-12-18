@@ -9,7 +9,7 @@ class ThemeStyleTests(unittest.TestCase):
         with patch("ui.theme.font", return_value=("font", 11, "bold")):
             for style in (
                 repair_status_badge_style("Em Analise"),
-                repair_status_badge_style("Aguardar Pecas"),
+                repair_status_badge_style("Aguardar Componentes"),
                 repair_status_badge_style("Pronto a Entregar"),
                 payment_status_badge_style(True),
                 payment_status_badge_style(False),

@@ -6,6 +6,18 @@ from typing import Dict, List
 class ClientOperationsMixin:
     """CRUD and lookup operations for clients."""
 
+    def add_client(self, name: str, phone: str, nif: str = "", address: str = "") -> int:
+        """Create a record without changing another client's details."""
+        with self.get_connection() as conn:
+            cursor = conn.execute(
+                "INSERT INTO clients (name, phone, nif, address) VALUES (?, ?, ?, ?) ON CONFLICT(phone) DO NOTHING",
+                (name, phone, nif, address),
+            )
+            if not cursor.rowcount:
+                raise ValueError("Já existe um cliente com este telefone. Abra a ficha existente para a editar.")
+            conn.commit()
+            return cursor.lastrowid
+
     def add_or_update_client(self, name: str, phone: str, nif: str = "", address: str = "") -> int:
         """
         Add a new client or update an existing one matched by phone.
@@ -93,7 +105,7 @@ class ClientOperationsMixin:
             rows = cursor.fetchall()
             return [dict(row) for row in rows]
 
-    def search_clients_smart(self, query: str, limit: int = 10) -> List[Dict]:
+    def search_clients_smart(self, query: str, limit: int = 10, offset: int = 0) -> List[Dict]:
         """
         Optimized lookup for the client list.
 
@@ -105,8 +117,8 @@ class ClientOperationsMixin:
 
             if not query:
                 cursor.execute(
-                    "SELECT * FROM clients ORDER BY id DESC LIMIT ?",
-                    (limit,),
+                    "SELECT * FROM clients ORDER BY id DESC LIMIT ? OFFSET ?",
+                    (limit, offset),
                 )
             else:
                 pattern = f"%{query}%"
@@ -114,10 +126,10 @@ class ClientOperationsMixin:
                     """
                     SELECT * FROM clients
                     WHERE name LIKE ? OR nif LIKE ? OR phone LIKE ?
-                    ORDER BY name
-                    LIMIT ?
+                    ORDER BY name, id
+                    LIMIT ? OFFSET ?
                     """,
-                    (pattern, pattern, pattern, limit),
+                    (pattern, pattern, pattern, limit, offset),
                 )
 
             rows = cursor.fetchall()

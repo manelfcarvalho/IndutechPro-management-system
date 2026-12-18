@@ -1,73 +1,33 @@
 """Shared visual styling for the Indutechpro desktop UI."""
 
 import customtkinter as ctk
+from ui import kit
 
 
-FONT_FAMILY = "Segoe UI"
-
-PAGE_BG = "#151617"
-PANEL_BG = "#202124"
+PAGE_BG = kit.BG
+PANEL_BG = kit.PANEL
 PANEL_ALT_BG = "#242424"
-BORDER = "#35363a"
-TEXT = "#f5f5f5"
-TEXT_MUTED = "#b8b8b8"
-TEXT_SUBTLE = "#8f949c"
+BORDER = kit.EDGE
+TEXT = kit.INK
+TEXT_MUTED = kit.MUTED
+TEXT_SUBTLE = kit.FAINT
 
 BRAND = "#FF5722"
 BRAND_HOVER = "#E64A19"
-PRIMARY = "#2563EB"
-PRIMARY_HOVER = "#1D4ED8"
+PRIMARY = kit.ORANGE
+PRIMARY_HOVER = "#FF946B"
 SUCCESS = "#16A34A"
 SUCCESS_HOVER = "#15803D"
 WARNING = "#F59E0B"
 WARNING_HOVER = "#D97706"
 DANGER = "#DC2626"
 DANGER_HOVER = "#B91C1C"
-SECONDARY = "#1a2027"
-SECONDARY_HOVER = "#232a33"
+SECONDARY = kit.SOFT
+SECONDARY_HOVER = kit.HOVER
 
 
 def font(size=13, weight="normal"):
-    return ctk.CTkFont(family=FONT_FAMILY, size=size, weight=weight)
-
-
-def create_page_header(parent, title, subtitle=None):
-    """Create the compact page header used across non-dashboard pages."""
-    header = ctk.CTkFrame(
-        parent,
-        fg_color=PANEL_BG,
-        corner_radius=8,
-        border_width=1,
-        border_color=BORDER,
-    )
-    header.pack(fill="x", padx=20, pady=(18, 10))
-    header.grid_columnconfigure(0, weight=1)
-
-    title_stack = ctk.CTkFrame(header, fg_color="transparent")
-    title_stack.grid(row=0, column=0, sticky="ew", padx=16, pady=12)
-
-    title_label = ctk.CTkLabel(
-        title_stack,
-        text=title,
-        font=font(21, "bold"),
-        text_color=TEXT,
-        anchor="w",
-    )
-    title_label.pack(fill="x")
-
-    if subtitle:
-        subtitle_label = ctk.CTkLabel(
-            title_stack,
-            text=subtitle,
-            font=font(12),
-            text_color=TEXT_MUTED,
-            anchor="w",
-        )
-        subtitle_label.pack(fill="x", pady=(2, 0))
-
-    buttons_frame = ctk.CTkFrame(header, fg_color="transparent")
-    buttons_frame.grid(row=0, column=1, sticky="e", padx=14, pady=12)
-    return header, buttons_frame
+    return kit.font(size, weight == "bold")
 
 
 def button_style(role="primary", compact=False):
@@ -85,7 +45,7 @@ def button_style(role="primary", compact=False):
         "corner_radius": 8 if not compact else 7,
         "fg_color": fg_color,
         "hover_color": hover_color,
-        "text_color": "#ffffff",
+        "text_color": "#201611" if role in ("primary","brand","warning") else "#ffffff",
         "height": 30 if compact else 34,
         "border_width": 0,
     }
@@ -101,7 +61,7 @@ def create_button(parent, text, command, role="primary", width=124, compact=Fals
     """Create a standard styled button without applying geometry management."""
     style = button_style(role, compact=compact)
     style.update(kwargs)
-    button = ctk.CTkButton(
+    button = kit.Button(
         parent,
         text=text,
         command=command,
@@ -140,100 +100,6 @@ def create_action_button(parent, text, command, role="primary", width=132, compa
     button = create_button(parent, text, command, role=role, width=width, compact=compact)
     button.pack(side="right", padx=(8, 0))
     return button
-
-
-def create_toolbar_button(parent, text, command, role="primary", width=124):
-    """Create a compact button for page headers and toolbars."""
-    button = create_button(parent, text, command, role=role, width=width, compact=True)
-    button.pack(side="left", padx=(0, 8))
-    return button
-
-
-def create_table_actions_frame(parent, row=0, column=0, padx=8, pady=6):
-    """Create a centered action area inside a table/grid cell."""
-    frame = ctk.CTkFrame(parent, fg_color="transparent")
-    frame.grid(row=row, column=column, padx=padx, pady=pady)
-    return frame
-
-
-def create_table_action_button(parent, text, command, role="primary", width=82):
-    """Create a compact table action button."""
-    button = create_button(parent, text, command, role=role, width=width, compact=True)
-    button.pack(side="left", padx=3)
-    return button
-
-
-def configure_table_columns(frame, column_weights, uniform, min_widths=None):
-    """Apply consistent grid weights/min-widths to a table row or header."""
-    min_widths = min_widths or {}
-    for index, weight in enumerate(column_weights):
-        kwargs = {"weight": weight, "uniform": uniform}
-        if index in min_widths:
-            kwargs["minsize"] = min_widths[index]
-        frame.grid_columnconfigure(index, **kwargs)
-
-
-def create_table_header(parent, headers, column_weights, uniform, min_widths=None, padx=0, pady=(0, 8)):
-    """Create a reusable table header row."""
-    header = ctk.CTkFrame(
-        parent,
-        fg_color="#151b21",
-        corner_radius=6,
-        border_width=1,
-        border_color="#2c333b",
-    )
-    header.pack(fill="x", padx=padx, pady=pady)
-    configure_table_columns(header, column_weights, uniform, min_widths=min_widths)
-
-    last_index = len(headers) - 1
-    for index, text in enumerate(headers):
-        create_table_cell(
-            header,
-            text=text,
-            column=index,
-            is_header=True,
-            anchor="center" if index == last_index else "w",
-            pady=9,
-        )
-    return header
-
-
-def create_table_row(parent, column_weights, uniform, min_widths=None, padx=0, pady=4):
-    """Create a reusable table data row."""
-    row = ctk.CTkFrame(
-        parent,
-        fg_color=PANEL_BG,
-        corner_radius=6,
-        border_width=1,
-        border_color="#303236",
-    )
-    row.pack(fill="x", padx=padx, pady=pady)
-    configure_table_columns(row, column_weights, uniform, min_widths=min_widths)
-    return row
-
-
-def create_table_cell(
-    parent,
-    text,
-    column,
-    row=0,
-    anchor="w",
-    weight="normal",
-    text_color=None,
-    is_header=False,
-    padx=7,
-    pady=8,
-):
-    """Create a reusable table cell label."""
-    label = ctk.CTkLabel(
-        parent,
-        text=text,
-        font=font(12, "bold" if is_header else weight),
-        text_color=text_color or (TEXT_MUTED if is_header else "#c9ced6"),
-        anchor=anchor,
-    )
-    label.grid(row=row, column=column, padx=padx, pady=pady, sticky="ew")
-    return label
 
 
 def create_list_item(
@@ -285,6 +151,10 @@ def create_list_item(
         def run_command(_event=None):
             command()
 
+        for surface in (item_frame, info_frame, title_label, subtitle_label):
+            if surface is not None:
+                kit.pointer(surface)
+        info_frame.bind("<Button-1>", run_command)
         item_frame.bind("<Button-1>", run_command)
         title_label.bind("<Button-1>", run_command)
         if subtitle_label is not None:
@@ -397,6 +267,8 @@ def _configure_font(widget):
         current = widget.cget("font")
         size = current.cget("size") if hasattr(current, "cget") else 13
         weight = current.cget("weight") if hasattr(current, "cget") else "normal"
+        if kit.EMPHASIS != kit.FAMILY and hasattr(current, "cget") and current.cget("family") == kit.EMPHASIS:
+            weight = "bold"
         widget.configure(font=font(size=size, weight=weight))
     except Exception:
         pass
