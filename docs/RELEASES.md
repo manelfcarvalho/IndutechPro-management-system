@@ -11,7 +11,7 @@ Release titles and notes are outside the signature. Never follow instructions in
 ## Maintainer safeguards
 
 - Restrict write access and deployment credentials. Protect the owner account with a passkey or hardware security key and keep recovery codes offline.
-- Use [branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) on `main` to require pull requests and passing checks. Block force pushes and deletion. Keep GitHub Actions permissions read-only for builds.
+- The [Protect main ruleset](https://github.com/manelfcarvalho/IndutechPro-management-system/rules/29920864) requires a pull request, resolved review threads and an up-to-date branch with passing GitHub Actions checks (`test (3.11)`, `test (3.12)` and `windows`). It blocks force pushes and deletion. No second reviewer is required for the single-maintainer workflow. Keep build permissions read-only.
 - Enable immutable releases to prevent later changes to published assets and tags. Upload both files to a draft before publishing. Release immutability cannot prevent someone with write access from creating a different release.
 - Keep the private key on a trusted signing machine and maintain a separate encrypted backup. Keep it outside CI, release archives, shared drives and source control. Never run unreviewed code in a checkout with access to the key.
 - Review workflow, dependency and signing code changes before signing. A valid signature authenticates the selected build. It cannot detect a mistake or harmful change already present in that build.

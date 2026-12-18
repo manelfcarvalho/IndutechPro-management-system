@@ -2,8 +2,9 @@
 
 ## Language and terminology
 
-- Use English for replies, plans, documentation, new code comments, commit messages, pull request titles and descriptions, reviews, and release notes, even when the request is in Portuguese.
-- Keep the application, printed PDFs, and user-facing messages in European Portuguese. Quote exact interface labels when explaining a workflow in English.
+- Use European Portuguese for chat replies, questions and progress updates unless requested otherwise.
+- Use English for project documentation, new code comments, commit messages, pull request titles and descriptions, reviews, and release notes, even when the request is in Portuguese.
+- Keep the application, printed PDFs, and user-facing messages in European Portuguese. Quote exact interface labels in English documentation.
 - Use “empresa” for the company, “componente” for a stock item, “reparação” for a repair and “mão de obra” for labour. Payment is either “Pendente” or “Pago”. Keep repair progress out of the workflow.
 
 ## Before editing
