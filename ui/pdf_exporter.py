@@ -302,6 +302,8 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
             continue
         if row.get(key):
             notes.append(para(label + "  " + _date(row[key]), 9, muted))
+    if row.get("invoice_ref"):
+        notes.extend([Spacer(1, 5), para("FATURA", 8, muted, True), para(row["invoice_ref"], 10, ink, True)])
     if legacy_note:
         notes.extend([Spacer(1, 6), para(legacy_note, 8, muted)])
     summary = grid(

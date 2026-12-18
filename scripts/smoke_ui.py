@@ -505,7 +505,13 @@ def main():
 
                 inventory(app.pages["stock"])
                 client_history(app.pages["client_list"], db.get_client_by_id(1))
-                job(app.pages["clients"], db.get_repair_by_id(1))
+                details = job(app.pages["clients"], db.get_repair_by_id(1))
+                details.invoice.insert(0, "FT 2026/0001-A")
+                app.root.update_idletasks()
+                capture("normal", "associar-fatura", details)
+                details.save_button.invoke()
+                details = job(app.pages["clients"], db.get_repair_by_id(1))
+                assert details.invoice.get() == "FT 2026/0001-A"
                 app.root.update_idletasks()
                 app.show_page("service")
                 service.select_client(db.get_client_by_id(1))

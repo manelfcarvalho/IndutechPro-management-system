@@ -40,6 +40,28 @@ class CoreFlow(unittest.TestCase):
         export_saved_job(self.db, self.selected, self.path)
         return PdfReader(self.path).pages[0].extract_text()
 
+    def test_invoice_reference_in_reprints_is_optional_and_independent_of_payment(self):
+        from database.equipment import save_details
+
+        self.assertNotIn("FATURA", self.sheet())
+        ref = "FT 2026/00012-A & <B>"
+        save_details(self.db, self.selected, "Uso interno", None, None, "  " + ref + " ")
+        text = self.sheet()
+        for value in ("FATURA", ref, "Pendente", "49.20"):
+            self.assertIn(value, text)
+        self.assertNotIn("Uso interno", text)
+        self.assertTrue(self.db.update_repair_payment_status(self.rid, "Pago"))
+        self.assertIn(ref, self.sheet())
+        current = self.db.get_repair_by_id(self.rid)
+        self.assertEqual(current["invoice_ref"], ref)
+        save_details(self.db, current, "Uso interno", None, None, "000017")
+        self.assertIn("000017", self.sheet())
+        with self.assertRaises(ValueError):
+            save_details(self.db, current, "Uso interno", None, None, "antiga")
+        save_details(self.db, self.db.get_repair_by_id(self.rid), "Uso interno", None, None, " ")
+        self.assertNotIn("FATURA", self.sheet())
+        self.assertIn("Pago", self.sheet())
+
     def test_reprint(self):
         self.assertIn("Pendente", self.sheet())
         with self.db.get_connection() as conn, conn:

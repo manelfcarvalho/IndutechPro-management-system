@@ -133,7 +133,9 @@ class DatabaseManager(ClientOperationsMixin):
                 if version > 1:
                     raise ValueError("Base de dados de uma versão mais recente.")
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE name='repairs'").fetchone() and (
-                    version == 0 or "technical_notes" not in {r[1] for r in conn.execute("PRAGMA table_info(repairs)")}
+                    version == 0 or not {"technical_notes", "invoice_ref"}.issubset(
+                        r[1] for r in conn.execute("PRAGMA table_info(repairs)")
+                    )
                 ):
                     recovery.backup(self)
         self.init_database()
@@ -463,6 +465,7 @@ class DatabaseManager(ClientOperationsMixin):
             for table, name, kind in [
                 ("repairs", "technical_notes", "TEXT"), ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
                 ("repairs", "due_date", "TEXT"), ("repairs", "warranty_until", "TEXT"),
+                ("repairs", "invoice_ref", "TEXT"),
                 ("components", "location", "TEXT"), ("components", "minimum", "INTEGER DEFAULT 5"),
             ]:
                 if name not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:

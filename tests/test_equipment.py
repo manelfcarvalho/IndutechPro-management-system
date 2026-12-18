@@ -45,6 +45,22 @@ class EquipmentTests(unittest.TestCase):
         self.assertTrue(current["covered"])
         self.assertEqual(original["total"], current["total"])
 
+    def test_backup_before_adding_invoice_reference(self):
+        with self.db.get_connection() as conn, conn:
+            conn.execute("ALTER TABLE repairs DROP COLUMN invoice_ref")
+        original = self.db.get_repair_by_id(9)
+        for _ in range(2):
+            self.db.close_connection()
+            DatabaseManager._instance = None
+            self.db = DatabaseManager(str(self.path))
+            self.assertEqual(self.db.get_repair_by_id(9), dict(original, invoice_ref=None))
+        records = recovery.history(self.db)[0]
+        self.assertEqual(len(records), 1)
+        backup = sqlite3.connect(records[0][3])
+        self.addCleanup(backup.close)
+        self.assertNotIn("invoice_ref", {row[1] for row in backup.execute("PRAGMA table_info(repairs)")})
+        self.assertEqual(backup.execute("SELECT COUNT(*) FROM repairs").fetchone()[0], 32)
+
     def test_old_schema_backup_and_serial_index(self):
         with self.db.get_connection() as conn, conn:
             conn.execute("DROP INDEX idx_equipment_history")

@@ -376,6 +376,8 @@ class Listing(c.CTkFrame):
             info("Equipamento", f"{row['problem_summary']}   ·   {row.get('device_imei') or 'Sem número de série'}")
             info("Descrição", row["description"])
             info("Valor líquido", f"{k.money(row['total'])}   ·   {row['payment_status']}")
+            if row.get("invoice_ref"):
+                info("Fatura", row["invoice_ref"])
             info("Contacto", row.get("phone"))
             info("Entrega prevista", short_date(row.get("due_date")))
             info("Garantia até", short_date(row.get("warranty_until")))
