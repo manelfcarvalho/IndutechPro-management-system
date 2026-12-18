@@ -306,18 +306,22 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
         notes.extend([Spacer(1, 5), para("FATURA", 8, muted, True), para(row["invoice_ref"], 10, ink, True)])
     if legacy_note:
         notes.extend([Spacer(1, 6), para(legacy_note, 8, muted)])
+    # Never infer historical labour from today's rates or a component's code.
+    subtotals = []
+    if snapshot.get("rate") is not None and row.get("hours_worked"):
+        labor = line(row["hours_worked"], snapshot["rate"])
+        if 0 < labor < net and all(item["total"] is not None for item in items):
+            subtotals.append(("Líquido sem mão de obra", money(net - labor)))
+    subtotals.extend([("Subtotal líquido", net), (f"IVA ({vat:g}%)", tax)])
     summary = grid(
         [
-            [
-                para(label, 12 if i == 2 else 10, ink, i == 2),
-                para(format_currency(v), 12 if i == 2 else 10, ink, True, True),
-            ]
-            for i, (label, v) in enumerate([("Subtotal líquido", net), (f"IVA ({vat:g}%)", tax), ("TOTAL", gross)])
-        ],
-        [119, 110],
+            [para(label), para(format_currency(value), 10, ink, True, True)]
+            for label, value in subtotals
+        ] + [[para("TOTAL", 12, ink, True), para(format_currency(gross), 12, ink, True, True)]],
+        [134, 95],
         [
-            ("BACKGROUND", (0, 2), (-1, 2), colors.HexColor("#FFE7DB")),
-            ("LINEABOVE", (0, 2), (-1, 2), 1, colors.HexColor(accent)),
+            ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#FFE7DB")),
+            ("LINEABOVE", (0, -1), (-1, -1), 1, colors.HexColor(accent)),
         ],
     )
     story.append(

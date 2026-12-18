@@ -40,6 +40,7 @@ class LegacyInstall(unittest.TestCase):
         text = self.sheet()
         self.assertIn("Relé antigo", text)
         self.assertIn("12.00", text)
+        self.assertIn("Líquido sem mão de obra 24.00", text)
         self.assertIn("Subtotal líquido 49.00", text)
         self.assertNotIn("3.00 €", text)
 
@@ -54,6 +55,7 @@ class LegacyInstall(unittest.TestCase):
     def test_unreliable_lines_preserve_net(self):
         self.row.update(parts_snapshot=None, total=80, used_parts="Nenhum")
         text = self.sheet()
+        self.assertNotIn("Líquido sem mão de obra", text)
         self.assertIn("Subtotal líquido 80.00", text)
         self.assertIn("Preços por linha indisponíveis", text)
         self.assertNotIn("30.00 €", text)

@@ -70,6 +70,22 @@ class Workshop(unittest.TestCase):
             conn.commit()
         self.assertIn("49.20", self.pdf(rid))
         self.assertEqual(self.db.get_repair_by_id(rid)["total"], 40)
+        self.assertIn("Líquido sem mão de obra 10.00", " ".join(self.pdf(rid).split()))
+
+    def test_pdf_non_labor_subtotal(self):
+        rid = self.db.add_repair_with_stock_update(
+            "Teste", "000", "", "", "Teste", "1:1", 0, [(1, 1)],
+            hours_worked=1.5, electricity_hours=2, transport_cost=4, horas_teste=1, preco_hora_teste=20,
+        )
+        text = " ".join(self.pdf(rid).split())
+        self.assertIn("Líquido sem mão de obra 35.00 € Subtotal líquido 80.00 € IVA (23%) 18.40 € TOTAL 98.40", text)
+
+    def test_pdf_omits_redundant_subtotal(self):
+        for hours, parts, stock in [(0, "1:1", [(1, 1)]), (1, "Nenhum", [])]:
+            rid = self.db.add_repair_with_stock_update(
+                "Teste", "000", "", "", "Teste", parts, 0, stock, hours_worked=hours
+            )
+            self.assertNotIn("Líquido sem mão de obra", self.pdf(rid))
 
     def test_free(self):
         rid = self.db.add_repair_with_stock_update("Teste", "000", "", "", "Tudo", "Nenhum", 0, [], hours_worked=0)
