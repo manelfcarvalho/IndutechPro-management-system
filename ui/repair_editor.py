@@ -59,6 +59,7 @@ class RepairEditor(ServicePage):
         self.build_equipment(body)
 
     def initialize_form(self):
+        self.ensure_costs()
         row = self.original
         for key, entry in self.entries.items():
             value = row.get("hours_worked" if key == "hours" else key)

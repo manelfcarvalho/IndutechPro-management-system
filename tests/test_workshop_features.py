@@ -38,6 +38,15 @@ class Features(unittest.TestCase):
             "João & Irmãos", "000", "", "", "Teste <A>", "1:1", 40, [(1, 1)], **kwargs
         )
 
+    def test_unopened_preferences_are_not_reset(self):
+        prefs.save(self.db, self.fields, [("2", "7")])
+        prefs.save(self.db, {**prefs.COMPANY, "company_name": "Nova empresa"}, None)
+        self.assertEqual(self.db.get_setting("vat_rate"), "10.5")
+        self.assertEqual(self.db.get_transport_rules(), [{"max": 2, "price": 7}])
+        prefs.save(self.db, {}, [])
+        self.assertEqual(self.db.get_transport_rules(), [])
+        self.assertEqual(self.db.get_setting("company_name"), "Nova empresa")
+
     def test_settings_are_atomic(self):
         for key, bad in [("vat_rate", "101"), ("backup_hours", "0"), ("labor_rate_1", "nan"), ("company_name", "")]:
             with self.subTest(key=key), self.assertRaises(ValueError):

@@ -116,6 +116,7 @@ class Backups(Scroll):
             if error:
                 self.status.configure(text=str(error), text_color=k.RED)
                 return
+            previous = self.records
             self.records, self.folder, problem = data
             local = [r for r in self.records if r[1] != "Secundária"]
             external = [r for r in self.records if r[1] == "Secundária"]
@@ -154,7 +155,8 @@ class Backups(Scroll):
                 if not self.folder
                 else ("Nova simulação" if self.app.testing else "Alterar pasta")
             )
-            self.draw(0)
+            if self.records != previous or not self.table.winfo_children():
+                self.draw(0)
 
         run_db_operation(self.app.root, lambda: recovery.history(self.db), display)
 

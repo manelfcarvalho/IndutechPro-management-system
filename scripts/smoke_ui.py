@@ -5,6 +5,7 @@ import gc
 import sqlite3
 import sys
 import threading
+import time
 import weakref
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,7 @@ from unittest.mock import patch
 
 
 def main():
+    entered = time.time_ns() // 1_000_000
     from database.db_manager import DatabaseManager
     from ui.app import IndutechproApp
 
@@ -40,6 +42,21 @@ def main():
             app.root.after_idle(app.root.destroy)
 
         app.root.report_callback_exception = fail
+
+        if os.environ.get("INDUTECH_START_MS") and getattr(sys, "frozen", False):
+            started = int(os.environ["INDUTECH_START_MS"])
+
+            def record_startup():
+                if not getattr(app.pages.get("home"), "dashboard_data", None):
+                    app.root.after(10, record_startup)
+                    return
+                ready = time.time_ns() // 1_000_000
+                (Path(os.environ["RUNNER_TEMP"]) / "indutech-startup.txt").write_text(
+                    f"Startup (ms) - self-test entry: {entered - started}, demo overview: {ready - started}",
+                    encoding="utf-8",
+                )
+
+            app.root.after_idle(record_startup)
         cases = iter(
             (size, name)
             for size in ("860x560", "1150x760")
@@ -225,6 +242,7 @@ def main():
                     assert app.nav["archive"].cget("text_color") == k.MUTED
 
                     def company():
+                        assert set(win.pages) == {"Empresa"}
                         assert win.entries["company_name"].winfo_ismapped()
                         capture("normal", "empresa")
                         win.buttons["Transporte"][0].invoke()
@@ -333,6 +351,17 @@ def main():
             app.root.after(100, gate.set)
 
         def check_draft(service):
+            assert "Custos" not in service.forms
+            before = service.values()
+            assert service.save_draft() and not db.get_setting("draft")
+            service.client_name_entry.insert(0, "Rascunho sem custos")
+            assert service.save_draft()
+            service.clear(confirm=False)
+            service.restore_draft()
+            assert service.client_name_entry.get() == "Rascunho sem custos"
+            service.client_name_entry.delete(0, "end")
+            service.select_tab("Custos")
+            assert service.values() == before
             service.hours_entry.delete(0, "end")
             service.hours_entry.insert(0, "2")
             with patch.object(db, "set_setting", return_value=False):
@@ -353,6 +382,24 @@ def main():
             with patch("tkinter.messagebox.askyesno", return_value=True):
                 service.clear()
             assert service.hours_entry.get() == "1" and not db.get_setting("draft")
+
+        def check_suggestion_refresh(service):
+            with (
+                patch.object(service, "after", side_effect=lambda delay, fn: fn()) as schedule,
+                patch("ui.pages.service_page.run_db_operation", side_effect=lambda root, task, done: done(task(), None)),
+            ):
+                service.lookup("stock")
+                assert schedule.call_args.args[0] == 0
+                first = service.results.winfo_children()
+                assert first
+                service.lookup("stock")
+                assert service.results.winfo_children() == first
+                part = service.stock_suggestions[0]
+                db.add_stock_quantity(part["id"], 1)
+                service.lookup("stock")
+                assert service.results.winfo_children() != first
+                assert service.components_cache[part["id"]]["qty"] == part["qty"] + 1
+                db.update_component_qty(part["id"], part["qty"])
 
         def check_late_lookup(service):
             from types import SimpleNamespace
@@ -493,6 +540,7 @@ def main():
                 service = app.pages["service"]
                 wheel_after_pages = app.root.bind_all("<MouseWheel>")
                 check_draft(service)
+                check_suggestion_refresh(service)
                 check_late_lookup(service)
                 check_stock_entry(service)
                 check_duplicate_submissions()

@@ -141,8 +141,9 @@ class HomePage(ctk.CTkFrame):
                 print(f"Erro ao carregar dashboard: {str(error)}")
                 return
 
-            self.dashboard_data = data
-            self._render_dashboard(data)
+            if data != self.dashboard_data:
+                self._render_dashboard(data)
+                self.dashboard_data = data
 
         run_db_operation(self.app.root, db_operation, callback)
 

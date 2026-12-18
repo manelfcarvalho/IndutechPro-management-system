@@ -29,10 +29,13 @@ def read(db, defaults):
 
 
 def save(db, fields, rules):
-    data = {key: fields[key].strip() for key in COMPANY}
-    if not data["company_name"]:
-        raise ValueError("Indique o nome da empresa.")
-    for key in RATES:
+    """Save only the sections opened by the user. An empty list explicitly clears transport."""
+    data = {}
+    if COMPANY.keys() & fields.keys():
+        data.update({key: fields[key].strip() for key in COMPANY})
+        if not data["company_name"]:
+            raise ValueError("Indique o nome da empresa.")
+    for key in RATES.keys() & fields.keys():
         number = quantity(fields[key], "IVA" if key == "vat_rate" else "Tarifas")
         if key == "vat_rate" and number > 100:
             raise ValueError("O IVA deve estar entre 0 e 100%.")
@@ -40,13 +43,14 @@ def save(db, fields, rules):
         data[key] = str(number)
     if BACKUPS.keys() & fields.keys():
         data.update(backup_values(fields))
-    steps = []
-    for weight, price in rules:
-        maximum = quantity(weight, "Peso máximo")
-        if maximum <= (steps[-1]["max"] if steps else 0):
-            raise ValueError("Transporte · introduza pesos positivos por ordem crescente.")
-        steps.append({"max": maximum, "price": money(quantity(price, "Preço de transporte"))})
-    data["transport_rules"] = json.dumps(steps)
+    if rules is not None:
+        steps = []
+        for weight, price in rules:
+            maximum = quantity(weight, "Peso máximo")
+            if maximum <= (steps[-1]["max"] if steps else 0):
+                raise ValueError("Transporte · introduza pesos positivos por ordem crescente.")
+            steps.append({"max": maximum, "price": money(quantity(price, "Preço de transporte"))})
+        data["transport_rules"] = json.dumps(steps)
     with db.get_connection() as conn:
         conn.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES (?,?)", data.items())
         conn.commit()

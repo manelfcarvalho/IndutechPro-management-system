@@ -158,7 +158,7 @@ class DatabaseManager(ClientOperationsMixin):
                 # Otimizações SQLite
                 self._connection.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging
                 self._connection.execute("PRAGMA synchronous=NORMAL")  # Balance performance/safety
-                self._connection.execute("PRAGMA cache_size=10000")  # 10MB cache
+                self._connection.execute("PRAGMA cache_size=-10240")  # 10 MiB em KiB, em vez de 10 000 páginas
                 self._connection.execute("PRAGMA temp_store=MEMORY")
             conn = self._connection
             try:

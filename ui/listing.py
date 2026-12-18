@@ -94,6 +94,7 @@ class Listing(c.CTkFrame):
         self.next.pack(side="right")
         self.previous = k.button(footer, "Anterior", lambda: self.move(-1), "quiet")
         self.previous.pack(side="right", padx=6)
+        self.displayed_query = None
         self.grid_view = Grid(panel, section, self.open_record, self.filtered, self.quick)
         self.grid_view.pack(fill="both", expand=True, padx=2, pady=(0, 2))
 
@@ -283,7 +284,10 @@ class Listing(c.CTkFrame):
                 messagebox.showerror("Consulta", str(error))
                 return
             rows, n, self.offset = data
-            self.grid_view.show(rows)
+            # Reuse the canvas and its scroll position only for an identical view.
+            if force or not rows or q != self.displayed_query or rows != self.grid_view.rows:
+                self.grid_view.show(rows)
+                self.displayed_query = q
             self.counter.configure(
                 text=f"{self.offset + 1} – {self.offset + len(rows)} de {n}" if n else "0 resultados"
             )
