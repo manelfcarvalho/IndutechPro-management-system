@@ -24,7 +24,7 @@ def show_equipment(app, serial):
         def ready(data, error):
             if panel.winfo_exists():
                 if error or not data[0]:
-                    summary.configure(text="Obra indisponível.")
+                    summary.configure(text="Reparação indisponível.")
                 else:
                     app.open_result("clients", data[0][0])
 
@@ -60,7 +60,7 @@ def show_equipment(app, serial):
 
                 top = k.frame(box)
                 top.pack(fill="x", padx=12, pady=8)
-                k.button(top, f"Obra #{row['id']}", lambda rid=row["id"]: open_job(rid), "normal", "arrow").pack(
+                k.button(top, f"Reparação #{row['id']}", lambda rid=row["id"]: open_job(rid), "normal", "arrow").pack(
                     side="left"
                 )
                 k.label(top, short_date(row["date"]), 13, k.MUTED).pack(side="right")

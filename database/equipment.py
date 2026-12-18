@@ -73,4 +73,4 @@ def save_details(db, row, notes, due, warranty):
             ),
         )
         if changed.rowcount != 1:
-            raise ValueError("A obra mudou. Reabra a ficha antes de guardar.")
+            raise ValueError("A reparação mudou. Reabra a ficha antes de guardar.")

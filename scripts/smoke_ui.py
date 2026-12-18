@@ -61,13 +61,53 @@ def main():
                     bbox=(x, y, x + root.winfo_width(), y + root.winfo_height()), xdisplay=os.environ["DISPLAY"]
                 ).save(out / f"{name}-{size}.png")
 
+        def check_new_component(service, code):
+            from types import SimpleNamespace
+
+            service.select_tab("Componentes")
+            app.root.update_idletasks()
+            before = list(service.selected_components)
+            description = service.description_text.get("1.0", "end-1c")
+            service.search_entry.insert(0, code)
+            with (
+                patch.object(service, "after", side_effect=lambda delay, fn: fn()),
+                patch("ui.pages.service_page.run_db_operation", side_effect=lambda root, task, done: done(task(), None)),
+                patch("tkinter.messagebox.askyesno", return_value=True) as ask,
+            ):
+                service.lookup("stock")
+                ask.assert_not_called()
+                service.lookup("stock", SimpleNamespace(keysym="Return"))
+                ask.assert_called_once()
+            form = service.stock_editor
+            assert form.entries["code"].get() == code
+            form.cancel()
+            assert service.selected_components == before and not db.get_component_by_code(code)
+            assert service.search_entry.get() == code
+            service.create_component(code)
+            form = service.stock_editor
+            form.entries["name"].insert(0, "Componente de teste")
+            for key, value in (("qty", "3"), ("price", "2")):
+                form.entries[key].delete(0, "end")
+                form.entries[key].insert(0, value)
+            with patch("ui.stock_editor.run_db_operation") as run:
+                form.submit()
+                form.submit()
+                run.assert_called_once()
+                _, task, done = run.call_args.args
+                done(task(), None)
+            item = db.get_component_by_code(code)
+            assert item["qty"] == 3 and service.selected_components == before + [(item["id"], 1)]
+            assert service.steps.get() == "Componentes" and not service.search_entry.get()
+            assert service.description_text.get("1.0", "end-1c") == description
+
         def confirm_saved():
             if app.pages["service"].saving:
                 app.root.after(70, confirm_saved)
                 return
             assert len(db.get_all_repairs()) == 33
             assert db.get_component_by_id(1)["qty"] == 1
-            assert db.get_repair_by_id(33)["total"] == 35
+            assert db.get_repair_by_id(33)["total"] == 37
+            assert db.get_component_by_code("NEW-REPAIR")["qty"] == 2
             assert app.current_page_name == "clients"
             assert app.pages["clients"].search_entry.get() == "#33"
             from ui.repair_editor import RepairEditor
@@ -87,11 +127,13 @@ def main():
                     app.root.after(70, check_editors)
                     return
                 editors.append(weakref.ref(editor.win))
-                capture("normal", "editar-obra", editor.win)
-                assert editor.reserved == {1: 1}
-                assert editor.total_value_label.cget("text") == "43,05 €"
+                capture("normal", "editar-reparacao", editor.win)
+                assert editor.reserved == {1: 1, db.get_component_by_code("NEW-REPAIR")["id"]: 1}
+                assert editor.total_value_label.cget("text") == "45,51 €"
                 editor.description_text.insert("end", " revista")
-                editor.submit_repair()
+                check_new_component(editor, "EDIT-REPAIR")
+                with patch("tkinter.messagebox.askyesno", return_value=True):
+                    editor.submit_repair()
                 app.root.after(150, check_job)
 
             def check_job():
@@ -99,7 +141,9 @@ def main():
                     app.root.after(70, check_job)
                     return
                 assert db.get_component_by_id(1)["qty"] == 1
-                assert db.get_repair_by_id(33)["total"] == 35
+                assert db.get_repair_by_id(33)["total"] == 39
+                assert db.get_component_by_code("NEW-REPAIR")["qty"] == 2
+                assert db.get_component_by_code("EDIT-REPAIR")["qty"] == 2
                 app.pages["stock"].open_component_details(1)
                 app.root.after(450, check_stock)
 
@@ -236,7 +280,7 @@ def main():
 
             def equipment():
                 service = app.pages["service"]
-                assert "3 obras" in service.device_button.cget("text")
+                assert "3 reparações" in service.device_button.cget("text")
                 service.open_equipment()
                 app.root.after(600, finish)
 
@@ -475,8 +519,9 @@ def main():
                 service.adjust(part, 1)
                 service.adjust(part, -1)
                 assert service.component_rows[1][0] is widget
+                check_new_component(service, "NEW-REPAIR")
                 service.select_tab("Custos")
-                assert service.values()[0][-1] == 43.05
+                assert service.values()[0][-1] == 45.51
                 with patch("tkinter.messagebox.askyesno", return_value=True):
                     service.submit_repair()
                 app.root.after(150, confirm_saved)

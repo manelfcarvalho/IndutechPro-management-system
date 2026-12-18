@@ -9,6 +9,14 @@ from ui.utils import run_db_operation
 from ui.customer import client_history as client_history
 
 
+def movement_label(reason):
+    # Preserve the original audit trail in the database.
+    for prefix in ("Obra #", "Edição da obra #", "Reposição da obra #"):
+        if reason.startswith(prefix) and reason[len(prefix):].isdigit():
+            return reason.replace("Obra", "Reparação").replace("obra", "reparação")
+    return reason
+
+
 def window(page, title, size="740x530"):
     win = Dialog(page)
     win.title(title)
@@ -26,7 +34,7 @@ def job(page, repair):
     app = page.app
     if not app.close_panel():
         return
-    win = Panel(app, f"Prazos e notas · Obra #{repair['id']}")
+    win = Panel(app, f"Prazos e notas · Reparação #{repair['id']}")
     fields = []
     for key, title in [("due_date", "Entrega prevista"), ("warranty_until", "Garantia até")]:
         k.label(win, title + " · DD/MM/AAAA", 12, k.MUTED).pack(anchor="w", padx=16, pady=(8, 3))
@@ -230,7 +238,7 @@ def inventory(page, initial=None):
             log.insert(
                 "end",
                 "".join(
-                    f"{short_date(r['created'])} {r['created'][11:16]}    {r['reason']}    {r['delta']:+d}    Saldo {r['balance']}\n"
+                    f"{short_date(r['created'])} {r['created'][11:16]}    {movement_label(r['reason'])}    {r['delta']:+d}    Saldo {r['balance']}\n"
                     for r in rows[:100]
                 ),
             )

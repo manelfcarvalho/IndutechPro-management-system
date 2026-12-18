@@ -69,7 +69,7 @@ class Settings(Panel):
             self.pages[name] = body
 
         company = self.pages["Empresa"]
-        identity = self.section(company, "Identificação", "O nome e o NIF aparecem no cabeçalho da folha de obra.")
+        identity = self.section(company, "Identificação", "O nome e o NIF aparecem no cabeçalho da folha de reparação.")
         self.fields(identity, ("company_name", "Nome da empresa"), ("company_tax_id", "NIF"))
         contact = self.section(
             company, "Contactos", "As reimpressões usam os contactos atuais. Os campos em branco não aparecem no PDF."
@@ -79,11 +79,11 @@ class Settings(Panel):
 
         rates = self.pages["Tarifas"]
         work = self.section(
-            rates, "Mão de obra", "Preços sem IVA para novas obras e orçamentos recalculados com confirmação."
+            rates, "Trabalho", "Preços sem IVA para novas reparações e orçamentos recalculados com confirmação."
         )
-        self.fields(work, ("labor_rate_1", "Mão de obra 1 · €/h"), ("labor_rate_2", "Mão de obra 2 · €/h"))
+        self.fields(work, ("labor_rate_1", "Trabalho 1 · €/h"), ("labor_rate_2", "Trabalho 2 · €/h"))
         self.fields(work, ("placas_price", "Placa · €/un."), ("test_hourly_rate", "Testes · €/h"))
-        other = self.section(rates, "Eletricidade e IVA", "O IVA aplica-se ao valor líquido da obra.")
+        other = self.section(rates, "Eletricidade e IVA", "O IVA aplica-se ao valor líquido da reparação.")
         self.fields(other, ("electricity_rate", "Eletricidade · €/h"), ("vat_rate", "IVA · %"))
 
         transport = self.section(

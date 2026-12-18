@@ -70,7 +70,7 @@ class Overview(c.CTkFrame):
         distribution = k.card(self.middle, width=277, height=221)
         distribution.grid(row=0, column=1, sticky="nsew")
         distribution.pack_propagate(False)
-        k.label(distribution, "Estado das obras", 15, k.INK, True).pack(anchor="w", padx=16, pady=(15, 10))
+        k.label(distribution, "Estado das reparações", 15, k.INK, True).pack(anchor="w", padx=16, pady=(15, 10))
         self.strip = tk.Canvas(distribution, bg=k.PANEL, height=8, highlightthickness=0)
         self.strip.pack(fill="x", padx=17, pady=(0, 10))
         self.strip.bind("<Configure>", lambda e: self.draw_strip())
@@ -134,7 +134,7 @@ class Overview(c.CTkFrame):
             for stage, label in zip(STAGES, self.legend):
                 label.configure(text=str(data["stages"].get(stage, 0)))
             self.amount.configure(text=k.money(sum(n for _, n in data["series"])) + "   ·   sem IVA")
-            self.table.show(data["recent"], "Ainda não há reparações. Registe a primeira obra.")
+            self.table.show(data["recent"], "Ainda não há reparações. Registe a primeira reparação.")
             self.draw_strip()
             self.draw()
 

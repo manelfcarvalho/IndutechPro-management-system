@@ -143,7 +143,7 @@ class Workshop(unittest.TestCase):
 
     def test_inconsistent_stock_is_rejected(self):
         with self.assertRaises(ValueError):
-            self.db.add_repair_with_stock_update("Teste", "000", "", "", "Obra", "1:2", 10, [(1, 1)])
+            self.db.add_repair_with_stock_update("Teste", "000", "", "", "Reparação", "1:2", 10, [(1, 1)])
         self.assertEqual(self.db.get_component_by_id(1)["qty"], 10)
         self.assertFalse(self.db.get_all_repairs())
 

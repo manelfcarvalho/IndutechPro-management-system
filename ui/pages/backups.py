@@ -289,7 +289,7 @@ class Backups(Scroll):
                 self.app.restoring = False
                 return messagebox.showerror("Cópia inválida", str(error))
             components = "1 componente" if counts[2] == 1 else f"{counts[2]} componentes"
-            prompt = f"{path}\n\n{counts[0]} clientes · {counts[1]} obras · {components}\n\nA base atual será substituída após uma cópia de segurança. Alterações posteriores deixam de aparecer. Os anexos são repostos separadamente. Restaurar e reiniciar?"
+            prompt = f"{path}\n\n{counts[0]} clientes · {counts[1]} reparações · {components}\n\nA base atual será substituída após uma cópia de segurança. Alterações posteriores deixam de aparecer. Os anexos são repostos separadamente. Restaurar e reiniciar?"
             if not messagebox.askyesno("Confirmar restauro", prompt, default="no"):
                 self.app.restoring = False
                 return

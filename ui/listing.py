@@ -29,7 +29,7 @@ class Listing(c.CTkFrame):
         section = self.section
         title, subtitle = {
             "clients": ("Reparações", "Histórico, prazos e pagamentos"),
-            "client_list": ("Clientes", "Contactos e histórico de obras"),
+            "client_list": ("Clientes", "Contactos e histórico de reparações"),
             "stock": ("Stock", "Componentes, fornecedores e movimentos"),
         }[section]
         top = k.heading(self, title, subtitle)
@@ -51,7 +51,7 @@ class Listing(c.CTkFrame):
         filters = k.frame(panel)
         filters.pack(fill="x", padx=14, pady=14)
         hint = {
-            "clients": "Cliente, equipamento, série ou #obra",
+            "clients": "Cliente, equipamento, série ou #reparação",
             "stock": "Código, componente ou fornecedor",
             "client_list": "Nome, telefone ou NIF",
         }[section]
@@ -320,7 +320,7 @@ class Listing(c.CTkFrame):
     def pay(self, row):
         paid = row["payment_status"] == "Pago"
         prompt = "Voltar a marcar como pendente" if paid else "Confirmar pagamento"
-        if messagebox.askyesno(prompt, f"{prompt} da obra #{row['id']} de {row['client']}?"):
+        if messagebox.askyesno(prompt, f"{prompt} da reparação #{row['id']} de {row['client']}?"):
             self.write(
                 lambda: self.app.db_manager.update_repair_payment_status(row["id"], "Pendente" if paid else "Pago", expected=row)
             )
@@ -338,7 +338,7 @@ class Listing(c.CTkFrame):
             return workshop.client_history(self, row)
         if not self.app.close_panel():
             return
-        win = Panel(self.app, "Ficha de obra" if self.section == "clients" else "Componente")
+        win = Panel(self.app, "Ficha de reparação" if self.section == "clients" else "Componente")
         self.grid_view.mark(row["id"])
         win.owner_grid = self.grid_view
         content = k.frame(win)
@@ -387,7 +387,7 @@ class Listing(c.CTkFrame):
             action(
                 1, "Marcar pendente" if row["payment_status"] == "Pago" else "Registar pagamento", lambda: self.pay(row)
             )
-            action(2, "Editar obra", lambda: self.open_edit_repair_window(row["id"]))
+            action(2, "Editar reparação", lambda: self.open_edit_repair_window(row["id"]))
             action(3, "Guardar PDF", lambda: self.generate_pdf(row), "main")
             action(4, "Prazos e notas", lambda: workshop.job(self, row))
             action(5, "Ficha completa", lambda: self.show_repair_details(row))
@@ -396,7 +396,7 @@ class Listing(c.CTkFrame):
 
             if serial_key(row.get("device_imei")):
                 action(7, "Histórico do equipamento", lambda: show_equipment(self.app, row["device_imei"]))
-            action(6, "Eliminar obra", lambda: self.safe_delete(row), "danger")
+            action(6, "Eliminar reparação", lambda: self.safe_delete(row), "danger")
         else:
             info("Referência", row["code"])
             info("Existências", f"{row['qty']} unidades   ·   Mínimo {row['minimum']}")

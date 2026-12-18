@@ -184,7 +184,7 @@ class HomePage(ctk.CTkFrame):
                 {
                     "title": "Reparações",
                     "value": str(repairs_count),
-                    "detail": "obras criadas",
+                    "detail": "reparações criadas",
                     "delta": self._delta_text(repairs_count, previous_count, bounds["has_previous"]),
                     "color": PRIMARY,
                 },
@@ -205,7 +205,7 @@ class HomePage(ctk.CTkFrame):
                 {
                     "title": "Por pagar",
                     "value": str(unpaid_repairs),
-                    "detail": "obras",
+                    "detail": "reparações",
                     "delta": self._delta_text(unpaid_repairs, previous_unpaid_repairs, bounds["has_previous"]),
                     "color": BRAND,
                 },

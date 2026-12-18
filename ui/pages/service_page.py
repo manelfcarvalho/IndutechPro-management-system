@@ -8,7 +8,7 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
-from database.office import Query, read
+from database.office import Query, normalize, read
 from database.pricing import estimate, line, quantity
 from ui import kit as k
 from ui.service_dialogs import ServiceDialogs
@@ -86,7 +86,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         "horas_teste",
     )
     cost_defaults = {"hours": "1", "horas_teste": "1", "electricity_hours": "0", "package_weight": "0"}
-    labor_types = {"Mão de Obra 1": "labor1", "Mão de Obra 2": "labor2", "Placas": "placas"}
+    labor_types = {"Trabalho 1": "labor1", "Trabalho 2": "labor2", "Placas": "placas"}
     tabs = ("Identificação", "Componentes", "Custos")
 
     def __init__(self, parent, app):
@@ -94,6 +94,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.app = app
         self.db = app.db_manager
         self.saving = False
+        self.stock_editor = None
         self.component_rows = {}
         self.empty_label = None
         self.selected_components = []
@@ -140,7 +141,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.after(10000, self.autosave)
 
     def build_header(self):
-        head = k.heading(self, "Nova reparação", "A obra é criada em análise e com pagamento pendente.")
+        head = k.heading(self, "Nova reparação", "A reparação é criada em análise e com pagamento pendente.")
         k.button(head, "Limpar", self.clear, "quiet").pack(side="right")
         self.indicator = k.label(head, "Rascunho local", 11, k.MUTED)
         self.indicator.pack(side="right", padx=5)
@@ -157,7 +158,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         k.label(self.summary, "Total com IVA", 12, k.MUTED).pack(side="bottom", anchor="w", padx=15)
         self.costs = []
         for i, name in enumerate(
-            ("Componentes", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")
+            ("Componentes", "Trabalho", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")
         ):
             if i == 5:
                 k.frame(self.summary, k.EDGE, height=1).pack(fill="x", padx=15, pady=4)
@@ -244,7 +245,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 text = (
                     "Consultar histórico"
                     if error
-                    else ("1 obra anterior" if n == 1 else f"{n} obras anteriores") + " · Ver histórico"
+                    else ("1 reparação anterior" if n == 1 else f"{n} reparações anteriores") + " · Ver histórico"
                 )
                 self.device_button.configure(text=text)
                 self.device_button.pack(anchor="w", pady=4)
@@ -267,13 +268,13 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.search_entry.bind("<KeyRelease>", lambda e: self.lookup("stock", e))
         self.results = k.frame(body, height=1)
         self.results.pack(fill="x", padx=9)
-        self.section(body, "Componentes desta obra")
+        self.section(body, "Componentes desta reparação")
         self.selected_list_container = k.frame(body)
         self.selected_list_container.pack(fill="x", padx=8)
         self.refresh_selected_list()
 
     def build_costs(self, body):
-        self.section(body, "Mão de obra")
+        self.section(body, "Trabalho")
         self.labor_type_segmented = k.menu(body, list(self.labor_types), self.on_labor_type_changed)
         self.labor_type_segmented.pack(fill="x", padx=10, pady=(0, 7))
         self.pair(body, ("hours", "Horas", "1"), ("electricity_hours", "Eletricidade · h", "0"))
@@ -306,6 +307,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         )
         if name == "Componentes":
             self.lookup("stock")
+        else:
+            self.cancel_lookup("stock")
 
     def advance(self):
         self.select_tab(self.tabs[(self.tabs.index(self.steps.get()) + 1) % 3])
@@ -338,6 +341,28 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                     for key, _ in self.selected_components
                     if key in self.components_cache
                 }
+            auto_select = submit
+            if stock and term and not error and (not data[0] or submit):
+                exact = any(
+                    normalize(term) in (normalize(row["code"]), normalize(row["name"])) for row in data[0]
+                )
+                if not exact:
+                    if not data[0]:
+                        k.label(holder, "Componente não encontrado.", 13, k.MUTED).pack(anchor="w", padx=6)
+                    k.button(holder, "Criar componente", lambda: self.create_component(term), "normal", "plus").pack(
+                        anchor="w", padx=2, pady=4
+                    )
+                    if submit and self.winfo_viewable() and entry.get().strip() == term:
+                        if messagebox.askyesno(
+                            "Sem correspondência exata",
+                            f"Não encontrei «{term}». Quer criar o componente no stock e adicionar uma unidade à reparação?",
+                            parent=self.winfo_toplevel(),
+                        ):
+                            self.create_component(term)
+                    if not data[0]:
+                        return
+                    # A similar reference must never be added automatically.
+                    auto_select = False
             if error or not data[0]:
                 k.label(holder, str(error or "Sem resultados"), 12, k.MUTED).pack(anchor="w", padx=5)
                 return
@@ -349,7 +374,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 else:
                     title = f"{item['name']}    {item['phone']}"
                     fn = lambda client=item: self.select_client(client)
-                if submit and term and data[1] == 1:
+                if auto_select and term and data[1] == 1:
                     fn()
                     return
                 k.button(holder, title, fn, "quiet", "plus" if stock else "client_list", anchor="w").pack(fill="x")
@@ -366,6 +391,25 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 child.destroy()
         else:
             self.lookup_timers[section] = self.after(0 if submit else 130, run)
+
+    def create_component(self, term):
+        from ui.stock_editor import StockEditor
+
+        if self.saving or not self.winfo_viewable() or self.search_entry.get().strip() != term:
+            return
+        if self.stock_editor and self.stock_editor.winfo_exists():
+            self.stock_editor.lift()
+            return
+        self.cancel_lookup("stock")
+        margin = self.db.get_setting("default_margin", "30")
+        self.stock_editor = StockEditor(self, None, margin, search=term, on_created=self.component_created)
+
+    def component_created(self, item):
+        self.components_cache[item["id"]] = item
+        self.adjust(item, 1)
+        self.search_entry.delete(0, "end")
+        self.lookup("stock")
+        self.search_entry.focus_set()
 
     def select_client(self, client):
         self.cancel_lookup("client_list")
@@ -451,7 +495,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 text="  ·  ".join(
                     f"{name} {k.money(rate)}"
                     for name, rate in zip(
-                        ("Mão de obra 1", "Mão de obra 2", "Placa", "Eletricidade", "Teste"), self.rates.values()
+                        ("Trabalho 1", "Trabalho 2", "Placa", "Eletricidade", "Teste"), self.rates.values()
                     )
                 )
             )
@@ -469,7 +513,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
 
     def values(self):
         labor = self.labor_types[self.labor_type_segmented.get()]
-        hours = quantity(self.hours_entry.get(), "Mão de obra")
+        hours = quantity(self.hours_entry.get(), "Trabalho")
         elec = quantity(self.electricity_hours_entry.get(), "Eletricidade")
         weight = quantity(self.package_weight_entry.get(), "Peso")
         tests = quantity(self.horas_teste_entry.get(), "Testes") if self.test_toggle.get() else 0
@@ -514,7 +558,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
 
     def clear(self, confirm=True):
         if self.saving or (
-            confirm and not messagebox.askyesno("Limpar rascunho", "Apagar os dados desta obra por guardar?")
+            confirm and not messagebox.askyesno("Limpar rascunho", "Apagar os dados desta reparação por guardar?")
         ):
             return
         if confirm and not self.db.set_setting("draft", ""):
@@ -534,8 +578,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         for name, entry in self.entries.items():
             entry.delete(0, "end")
             entry.insert(0, self.cost_defaults.get(name, ""))
-        self.labor_type_segmented.set("Mão de Obra 1")
-        self.on_labor_type_changed("Mão de Obra 1")
+        self.labor_type_segmented.set("Trabalho 1")
+        self.on_labor_type_changed("Trabalho 1")
         self.test_toggle.deselect()
         self.toggle_test_fields()
         self.refresh_selected_list()
@@ -569,7 +613,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         units = sum(n for _, n in parts)
         component_count = "1 componente" if units == 1 else f"{units} componentes"
         prompt = f"{data['client_name']} · {data['problem_summary']}\n{component_count} · {k.money(amounts[-1])} com IVA\n\nRegistar esta reparação?"
-        if not messagebox.askyesno("Confirmar obra", prompt):
+        if not messagebox.askyesno("Confirmar reparação", prompt):
             return
         params.update(
             client=data["client_name"],
@@ -645,6 +689,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 isinstance(data[field], str) for field in (*self.draft_fields, "description")
             ):
                 raise ValueError
+            # Drafts from 1.2.1 used the previous display labels.
+            if data["labor"] in ("Mão de Obra 1", "Mão de Obra 2"):
+                data["labor"] = "Trabalho " + data["labor"][-1]
             if data["labor"] not in self.labor_types or data["test"] not in (0, 1):
                 raise ValueError
             if data["client_id"] is not None and (

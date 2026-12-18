@@ -21,6 +21,14 @@ class OfficeTests(unittest.TestCase):
         self.db.close_connection()
         DatabaseManager._instance = None
 
+    def test_repair_editor_loads_available_stock_for_both_reference_formats(self):
+        item = self.db.get_component_by_id(1)
+        for text in ("1:1", f"{item['code']} (1)"):
+            with self.subTest(text=text):
+                _, used, part = self.db.repair_parts(text)[0]
+                self.assertEqual(used, 1)
+                self.assertEqual(part["qty"], item["qty"])
+
     def test_query_by_number_and_accent_insensitive_words(self):
         self.assertEqual(read(self.db, Query("clients", "#12"))[0][0]["id"], 12)
         self.assertEqual(read(self.db, Query("clients", "alimentacao ficticio"))[1], 16)
