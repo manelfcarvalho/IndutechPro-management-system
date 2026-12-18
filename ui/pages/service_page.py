@@ -526,12 +526,18 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.labor_qty_label.configure(text="Unidades" if value == "Placas" else "Horas")
         self.update_total()
 
+    def cost_text(self, key):
+        text = self.entries[key].get().strip()
+        if not text and key in ("electricity_hours", "package_weight"):
+            return "0"
+        return text
+
     def cost_inputs(self):
         # A new repair can be saved without ever opening the Costs tab.
         if "Custos" not in self.forms:
             return dict(self.cost_defaults, labor=next(iter(self.labor_types)), test=0)
         return dict(
-            {key: self.entries[key].get() for key in self.cost_defaults},
+            {key: self.cost_text(key) for key in self.cost_defaults},
             labor=self.labor_type_segmented.get(),
             test=self.test_toggle.get(),
         )

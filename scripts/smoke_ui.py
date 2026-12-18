@@ -16,6 +16,7 @@ def main():
     entered = time.time_ns() // 1_000_000
     from database.db_manager import DatabaseManager
     from ui.app import IndutechproApp
+    from ui import kit as k
 
     with (
         TemporaryDirectory() as folder,
@@ -147,6 +148,18 @@ def main():
                 capture("normal", "editar-reparacao", editor.win)
                 assert editor.reserved == {1: 1, db.get_component_by_code("NEW-REPAIR")["id"]: 1}
                 assert editor.total_value_label.cget("text") == "45,51 €"
+                for field in (editor.electricity_hours_entry, editor.package_weight_entry):
+                    field.delete(0, "end")
+                assert editor.signature() == editor.initial
+                original_hours = editor.hours_entry.get()
+                editor.hours_entry.delete(0, "end")
+                editor.hours_entry.insert(0, "6,0")
+                editor.update_total()
+                amounts, costs = editor.values()
+                assert costs["hours_worked"] == 6 and costs["electricity_hours"] == costs["package_weight"] == 0
+                assert editor.total_value_label.cget("text") == k.money(amounts[-1])
+                editor.hours_entry.delete(0, "end")
+                editor.hours_entry.insert(0, original_hours)
                 editor.description_text.insert("end", " revista")
                 check_new_component(editor, "EDIT-REPAIR")
                 with patch("tkinter.messagebox.askyesno", return_value=True):
@@ -232,7 +245,6 @@ def main():
                         return
                     client.destroy()
                     scroll_before = app.root.bind_all("<MouseWheel>")
-                    from ui import kit as k
 
                     app.show_page("archive")
                     show_settings(app)

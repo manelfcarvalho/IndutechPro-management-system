@@ -106,7 +106,7 @@ class RepairEditor(ServicePage):
 
     def signature(self):
         def number(key):
-            text = self.entries[key].get()
+            text = self.cost_text(key)
             try:
                 return quantity(text, key)
             except ValueError:
