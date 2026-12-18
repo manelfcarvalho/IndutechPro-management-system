@@ -432,6 +432,15 @@ def main():
                 field.event_generate("<TouchpadScroll>", delta=16)
                 assert canvas.canvasy(0) == 0
 
+        def wait_for_backups(page, attempts=60):
+            # The history refresh runs asynchronously while the archive is visible.
+            kinds = {row[1] for row in page.records}
+            if app.backing_up or kinds != {"Automática", "Secundária"}:
+                assert attempts, (kinds, app.backup_error, page.status.cget("text"))
+                app.root.after(100, lambda: wait_for_backups(page, attempts - 1))
+                return
+            advance()
+
         def advance():
             nonlocal wheel_after_pages
             case = next(cases, None)
@@ -489,7 +498,10 @@ def main():
                 app.root.after(490, lambda: check_interaction(page, name))
             completed.append(name)
             app.root.after(420, lambda: capture(size, name))
-            app.root.after(530, advance)
+            if name == "archive" and size == "860x560":
+                app.root.after(530, lambda: wait_for_backups(page))
+            else:
+                app.root.after(530, advance)
 
         app.root.after(900, advance)
         app.root.after(45000, app.root.destroy)
