@@ -6,22 +6,10 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-OVERDUE = "r.due_date<>'' AND r.due_date<date('now','localtime') AND r.repair_status NOT IN ('Entregue','Concluído')"
-STAGES = ("Em Análise", "Aguardar Componentes", "Pronto a Entregar", "Entregue")
-
-
-# Previous installations stored the displayed label as the workflow state.
-WAITING = (STAGES[1], "Aguardar Peças", "Aguardar Pecas")
-
-
-def stage_values(stage):
-    return WAITING if stage in WAITING else (stage,)
-
 
 def display_row(row):
     data = dict(row)
-    if data.get("repair_status") in WAITING:
-        data["repair_status"] = STAGES[1]
+    data.pop("repair_status", None)  # Keep the compatibility column out of list and dashboard data.
     return data
 
 
@@ -53,7 +41,7 @@ SOURCES = {
         "r.*, c.phone, c.nif",
         "r.client c.name c.phone c.nif r.description r.problem_summary r.device_imei r.warranty_number",
         "r.date DESC, r.id DESC",
-        "id date client problem_summary total repair_status payment_status due_date",
+        "id date client problem_summary total payment_status due_date",
     ),
     "stock": (
         "components r",
@@ -82,14 +70,6 @@ def read(db, q, *, suggestions=False):
     if q.section == "stock" and q.mode:
         where.append("r.qty=0" if q.mode == "Esgotado" else "r.qty < r.minimum")
     if q.section == "clients":
-        if q.mode == "Em atraso":
-            where.append(OVERDUE)
-        elif q.mode == "Em curso":
-            where.append("r.repair_status NOT IN ('Entregue','Concluído','Pronto a Entregar')")
-        elif q.mode:
-            values = stage_values(q.mode)
-            where.append("r.repair_status IN (" + ",".join("?" for _ in values) + ")")
-            args.extend(values)
         if q.payment:
             where.append("r.payment_status=?")
             args.append(q.payment)
@@ -152,11 +132,8 @@ def overview(db, days):
     today = date.today()
     start = today - timedelta(days=days - 1)
     with db.get_connection() as conn:
-        stages = dict(conn.execute("SELECT repair_status,count(*) FROM repairs GROUP BY repair_status"))
-        for label in WAITING[1:]:
-            if label in stages:
-                stages[STAGES[1]] = stages.get(STAGES[1], 0) + stages.pop(label)
-        overdue = conn.execute(f"SELECT count(*) FROM repairs r WHERE {OVERDUE}").fetchone()[0]
+        repairs = conn.execute("SELECT count(*) FROM repairs").fetchone()[0]
+        customers = conn.execute("SELECT count(*) FROM clients").fetchone()[0]
         low = conn.execute("SELECT count(*) FROM components WHERE qty<minimum").fetchone()[0]
         unpaid = conn.execute("SELECT coalesce(sum(total),0) FROM repairs WHERE payment_status='Pendente'").fetchone()[
             0
@@ -177,11 +154,10 @@ def overview(db, days):
         (start + timedelta(days=i), payments.get((start + timedelta(days=i)).isoformat(), 0)) for i in range(days)
     ]
     return dict(
-        stages=stages,
+        repairs=repairs,
+        customers=customers,
         low=low,
         unpaid=unpaid,
-        overdue=overdue,
         series=series,
         recent=recent,
-        active=sum(n for stage, n in stages.items() if stage not in ("Entregue", "Concluído", "Pronto a Entregar")),
     )

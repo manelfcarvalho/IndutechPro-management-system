@@ -6,7 +6,7 @@ from tkinter import messagebox
 
 import customtkinter as c
 
-from database.office import STAGES, Query, read
+from database.office import Query, read
 from ui import kit as k
 from ui import workshop
 from ui.grid import Grid, COLUMNS
@@ -63,10 +63,8 @@ class Listing(c.CTkFrame):
         if section == "clients":
             filters = k.frame(panel)
             filters.pack(fill="x", padx=14, pady=(0, 12))
-            self.mode = k.menu(filters, ["Todos os estados", *STAGES, "Em curso", "Em atraso"], self.filtered, 210)
-            self.mode.pack(side="left")
             self.payment = k.menu(filters, ["Pagamentos", "Pago", "Pendente"], self.filtered, 130)
-            self.payment.pack(side="left", padx=8)
+            self.payment.pack(side="left", padx=(0, 8))
             self.period = k.menu(
                 filters,
                 ["Todas as datas", "Hoje", "Últimos 7 dias", "Últimos 30 dias", "Este mês", "Intervalo…"],
@@ -302,24 +300,7 @@ class Listing(c.CTkFrame):
         if key == "payment_status":
             self.pay(row)
             return True
-        if key == "repair_status":
-            import tkinter as tk
-
-            if getattr(self, "_status_popup", None):
-                self._status_popup.destroy()
-            self._status_popup = menu = tk.Menu(self, tearoff=0)
-            for stage in STAGES:
-                menu.add_command(label=stage, command=lambda s=stage: self.status(row, s))
-            try:
-                menu.tk_popup(event.x_root, event.y_root)
-            finally:
-                menu.grab_release()
-            return True
         return False
-
-    def status(self, row, stage):
-        if stage != row["repair_status"]:
-            self.write(lambda: self.app.db_manager.update_repair_status(row["id"], stage))
 
     def pay(self, row):
         paid = row["payment_status"] == "Pago"
@@ -387,21 +368,18 @@ class Listing(c.CTkFrame):
             info("Garantia até", short_date(row.get("warranty_until")))
             if row.get("technical_notes"):
                 info("Notas técnicas internas", row["technical_notes"])
-            selector = k.menu(actions, list(STAGES), lambda stage: (win.destroy(), self.status(row, stage)), 212)
-            selector.set(row["repair_status"])
-            selector.grid(row=0, column=0, sticky="ew", padx=3, pady=3)
+            action(0, "Guardar PDF", lambda: self.generate_pdf(row), "main")
             action(
                 1, "Marcar pendente" if row["payment_status"] == "Pago" else "Registar pagamento", lambda: self.pay(row)
             )
             action(2, "Editar reparação", lambda: self.open_edit_repair_window(row["id"]))
-            action(3, "Guardar PDF", lambda: self.generate_pdf(row), "main")
-            action(4, "Prazos e notas", lambda: workshop.job(self, row))
-            action(5, "Ficha completa", lambda: self.show_repair_details(row))
+            action(3, "Prazos e notas", lambda: workshop.job(self, row))
+            action(4, "Ficha completa", lambda: self.show_repair_details(row))
             from database.equipment import serial_key
             from ui.equipment import show_equipment
 
             if serial_key(row.get("device_imei")):
-                action(7, "Histórico do equipamento", lambda: show_equipment(self.app, row["device_imei"]))
+                action(5, "Histórico do equipamento", lambda: show_equipment(self.app, row["device_imei"]))
             action(6, "Eliminar reparação", lambda: self.safe_delete(row), "danger")
         else:
             info("Referência", row["code"])

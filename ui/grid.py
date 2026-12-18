@@ -25,7 +25,6 @@ COLUMNS = {
         ("id", "Reparação", 11, 0),
         ("date", "Entrada", 15, 0),
         ("problem_summary", "Equipamento", 22, 0),
-        ("repair_status", "Progresso", 18, 0),
         ("payment_status", "Pagamento", 15, 0),
         ("paid_at", "Pago em", 15, 755),
         ("total", "Líquido", 13, 0),
@@ -34,8 +33,7 @@ COLUMNS = {
         ("id", "Reparação", 9, 0),
         ("client", "Cliente", 24, 0),
         ("problem_summary", "Equipamento", 20, 740),
-        ("repair_status", "Progresso", 18, 0),
-        ("payment_status", "Pagamento", 14, 640),
+        ("payment_status", "Pagamento", 17, 0),
         ("total", "Líquido", 13, 0),
     ],
     "stock": [
@@ -54,10 +52,6 @@ COLUMNS = {
     ],
 }
 SWATCHES = {
-    "Em Análise": (k.BLUE, "#223246"),
-    "Aguardar Componentes": (k.GOLD, "#392F23"),
-    "Pronto a Entregar": (k.GREEN, "#1C382F"),
-    "Entregue": (k.MUTED, "#2B3038"),
     "Pago": (k.GREEN, "#1C382F"),
     "Pendente": (k.GOLD, "#392F23"),
     "Esgotado": (k.RED, "#43282B"),
@@ -217,15 +211,10 @@ class Grid(c.CTkFrame):
     def badge(self, x, y, value, w, kind):
         fg, bg = SWATCHES.get(kind, (k.MUTED, k.SOFT))
         s = self.scale
-        name = {"Pronto a Entregar": "Pronta", "Aguardar Componentes": "Aguarda componentes"}.get(value, value)
-        if self.measure(3, name) > (w - 28) * s:
-            name = {"Aguarda componentes": "Componentes", "Em Análise": "Análise"}.get(name, name)
-            if name == "Componentes" and self.measure(3, name) > (w - 28) * s:
-                name = "Aguarda"
-        width = min(w - 6, 29 + self.measure(3, name) / s)
+        width = min(w - 6, 29 + self.measure(3, value) / s)
         self.body.create_line((x + 11) * s, y, (x + width - 11) * s, y, fill=bg, width=round(23 * s), capstyle="round")
         self.body.create_oval((x + 8) * s, y - 2.5 * s, (x + 13) * s, y + 2.5 * s, fill=fg, outline="")
-        self.text(self.body, x + 18, y, name, width - 21, fg, 3)
+        self.text(self.body, x + 18, y, value, width - 21, fg, 3)
 
     def destroy(self):
         if self.resize_job is not None:
@@ -255,11 +244,7 @@ class Grid(c.CTkFrame):
         for key, title, x, w in self.cols:
             arrow = (" ↓" if self.desc else " ↑") if self.order == key else ""
             active = self.order == key
-            if (
-                self.quick
-                and (key == "payment_status" or (key == "repair_status" and self.section == "clients"))
-                and not arrow
-            ):
+            if self.quick and key == "payment_status" and not arrow:
                 arrow = " ▾"
             self.text(self.head, x, 17 * s, title, w - (16 if arrow else 2), k.ORANGE if active else k.MUTED, 3)
             if arrow:
@@ -279,7 +264,7 @@ class Grid(c.CTkFrame):
                 if key == "needed":
                     needed = max(0, (row["minimum"] or 0) - row["qty"])
                     self.text(canvas, x, y, str(needed), w - 4, k.GOLD if needed else k.MUTED, 1)
-                elif key in ("payment_status", "repair_status"):
+                elif key == "payment_status":
                     self.badge(x, y, value or "—", w, value)
                 elif key == "qty" and value < (row["minimum"] or 0):
                     self.badge(x, y, str(value) + " un.", w, "Baixo" if value else "Esgotado")

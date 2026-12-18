@@ -141,7 +141,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.after(10000, self.autosave)
 
     def build_header(self):
-        head = k.heading(self, "Nova reparação", "A reparação é criada em análise e com pagamento pendente.")
+        head = k.heading(self, "Nova reparação", "O pagamento fica pendente até ser registado.")
         k.button(head, "Limpar", self.clear, "quiet").pack(side="right")
         self.indicator = k.label(head, "Rascunho local", 11, k.MUTED)
         self.indicator.pack(side="right", padx=5)

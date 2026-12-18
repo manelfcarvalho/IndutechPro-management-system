@@ -2,7 +2,6 @@
 
 from tkinter import messagebox
 from ui.panel import Panel
-from database.office import display_row
 from ui import kit as k
 from ui.grid import Grid
 from ui.utils import run_db_operation
@@ -26,11 +25,11 @@ def history(db, client_id, mode, offset, size=20):
             where += " AND payment_status=?"
             args.append(mode)
         rows = conn.execute(
-            f"""SELECT id,client_id,client,date,problem_summary,device_imei,repair_status,payment_status,paid_at,
+            f"""SELECT id,client_id,client,date,problem_summary,device_imei,payment_status,paid_at,
             total,due_date,warranty_until FROM repairs WHERE {where} ORDER BY date DESC,id DESC LIMIT ? OFFSET ?""",
             (*args, size, offset),
         )
-        return (total, paid, due), [display_row(row) for row in rows], count, offset
+        return (total, paid, due), [dict(row) for row in rows], count, offset
 
 
 def client_history(page, client):

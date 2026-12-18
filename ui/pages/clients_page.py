@@ -267,11 +267,11 @@ class ClientsPage(Listing):
         )
         total_info.pack(fill="x", padx=15, pady=2)
 
-        # Estado
+        # Pagamento
         payment_status = repair.get("payment_status", "Pendente")
         status_info = ctk.CTkLabel(
             info_frame,
-            text=f"Estado: {payment_status}",
+            text=f"Pagamento: {payment_status}",
             font=ctk.CTkFont(size=13),
             text_color=["#4CAF50", "#4CAF50"] if payment_status == "Pago" else ["#F44336", "#F44336"],
             anchor="w"
