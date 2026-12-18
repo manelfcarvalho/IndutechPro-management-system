@@ -1,35 +1,40 @@
-# Estrutura do Projeto
+# Project layout
 
-Este projeto esta organizado para separar codigo, dados de trabalho e artefactos gerados.
+Run commands from the repository root. In a packaged installation, data paths are relative to the folder containing `Indutechpro.exe`.
 
-## Codigo fonte
+## Source code
 
-- `main.py` - ponto de entrada da aplicacao.
-- `database/` - acesso SQLite, migracoes simples, backups e import/export.
-- `ui/` - interface CustomTkinter.
-- `ui/pages/` - paginas principais da aplicacao.
-- `tests/` - testes automatizados de seguranca da base de dados.
+| Path | Responsibility |
+| --- | --- |
+| `main.py` | Starts the app, demo, isolated self-test or update installer |
+| `database/db_manager.py` | SQLite schema, transactions, stock, repairs and Excel exchange |
+| `database/pricing.py` | Line rounding, historical rates, VAT and totals |
+| `database/office.py` | Search, filtering, pagination and dashboard queries |
+| `database/recovery.py` | Backup validation, retention and restore |
+| `ui/app.py`, `ui/pages/` | Navigation, application lifecycle and main screens |
+| `ui/listing.py`, `ui/grid.py` | Tables, saved views and record actions |
+| `ui/repair_editor.py`, `ui/pages/service_page.py` | Editing and creating repairs |
+| `ui/pdf_exporter.py` | A4 repair sheets and atomic PDF replacement |
+| `version.py`, `updater.py` | Version, public verification key and Windows updates |
+| `scripts/`, `tests/` | Demo, benchmarks, UI checks, signing and regression tests |
 
-## Dados locais
+## Local data
 
-- `database/indutechpro.db` - base de dados real da empresa.
-- `database/indutechpro.db-wal` e `database/indutechpro.db-shm` - ficheiros auxiliares do SQLite.
-- `backups/` - copias automaticas e manuais da base de dados.
-- `assets/components/` e `assets/datasheets/` - ficheiros carregados pelo utilizador.
+Keep these paths private. The source checkout also uses `database/` for Python modules. Never delete that directory as a cleanup step.
 
-Estes ficheiros nao devem ser apagados nem enviados para repositorios publicos.
+| Path | Contents |
+| --- | --- |
+| `database/indutechpro.db` | Customers, repairs, prices, stock and preferences |
+| `database/indutechpro.db-wal`, `database/indutechpro.db-shm` | SQLite sidecars that may exist alongside the database |
+| `assets/components/`, `assets/datasheets/`, `assets/repairs/` | User files and older attachments |
+| `backups/` | Local copies and the optional secondary destination setting |
+| `.update/` | Staged updates and the previous executable after replacement |
 
-## Distribuicao e build
+See [Operations](OPERATIONS.md) for consistent backups and restoration.
 
-- `build_exe.py` - script para gerar o executavel com PyInstaller.
-- `Indutechpro.spec` - configuracao PyInstaller.
-- `dist/` - executavel gerado localmente, ignorado pelo Git.
-- `build/` - cache/relatorios do PyInstaller, ignorados pelo Git.
+## Build and configuration
 
-`build/` pode ser apagado e recriado. `dist/` deve ser mantido localmente se for o executavel que a empresa usa, mas nao deve ser publicado no repositorio.
-
-## Configuracao
-
-- `requirements-app.txt` - dependencias reais da aplicacao.
-- `requirements-dev.txt` - dependencias para testes, build e ferramentas de qualidade.
-- `.gitignore` - evita guardar dados reais, caches e builds no controlo de versao.
+- `requirements-app.txt` lists runtime packages. `requirements-dev.txt` also installs build and testing tools. `pyproject.toml` contains project metadata and Ruff settings.
+- `build_exe.py` and `Indutechpro.spec` configure PyInstaller. The fixed logo is the only project asset included.
+- `build/` contains generated build files. `dist/` contains the resulting executable. Preserve any folder in active use as an installation.
+- `.github/workflows/ci.yml` defines automated checks and artifact upload. `.gitignore` excludes many local files. Always inspect staged files before committing.

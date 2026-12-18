@@ -42,17 +42,21 @@ class Workshop(unittest.TestCase):
         from database.office import Query, overview, read
         from ui.customer import history
 
-        waiting = "Aguardar Componentes"
-        for state in ("Aguardar Peças", "Aguardar Pecas", waiting):
+        for state in ("Aguardar Peças", "Entregue", "Em Análise"):
             rid = self.create()
-            self.db.update_repair_status(rid, state)
-        rows, total, _ = read(self.db, Query("clients", mode=waiting))
+            with self.db.get_connection() as conn, conn:
+                conn.execute("UPDATE repairs SET repair_status=? WHERE id=?", (state, rid))
+        rows, total, _ = read(self.db, Query("clients", mode="Entregue", order="repair_status"))
         self.assertEqual(total, 3)
-        self.assertEqual({row["repair_status"] for row in rows}, {waiting})
-        self.assertEqual(overview(self.db, 7)["stages"][waiting], 3)
-        self.assertEqual(len(self.db.get_all_repairs(status_filter=waiting)), 3)
-        for row in history(self.db, rows[0]["client_id"], "", 0)[1]:
-            self.assertEqual(row["repair_status"], waiting)
+        self.assertNotIn("stages", overview(self.db, 7))
+        self.assertTrue(all("repair_status" not in row for row in rows))
+        records = history(self.db, rows[0]["client_id"], "", 0)[1]
+        self.assertEqual(len(records), 3)
+        self.assertTrue(all("repair_status" not in row for row in records))
+        self.assertTrue(self.db.update_repair_payment_status(rid, "Pago"))
+        self.assertEqual(read(self.db, Query("clients", payment="Pago"))[1], 1)
+        self.assertEqual(self.db.get_repair_by_id(rid)["repair_status"], state)
+        self.assertNotIn(state, self.pdf(rid))
         for header in ("Peças Utilizadas", "Componentes Utilizados"):
             self.assertEqual(self.db._map_row_to_db({header: "1:1"}, REPAIRS_MAP), {"used_parts": "1:1"})
         self.assertIn("COMPONENTES E SERVIÇOS", self.pdf(rid))
@@ -66,6 +70,22 @@ class Workshop(unittest.TestCase):
             conn.commit()
         self.assertIn("49.20", self.pdf(rid))
         self.assertEqual(self.db.get_repair_by_id(rid)["total"], 40)
+        self.assertIn("Líquido sem mão de obra 10.00", " ".join(self.pdf(rid).split()))
+
+    def test_pdf_non_labor_subtotal(self):
+        rid = self.db.add_repair_with_stock_update(
+            "Teste", "000", "", "", "Teste", "1:1", 0, [(1, 1)],
+            hours_worked=1.5, electricity_hours=2, transport_cost=4, horas_teste=1, preco_hora_teste=20,
+        )
+        text = " ".join(self.pdf(rid).split())
+        self.assertIn("Líquido sem mão de obra 35.00 € Subtotal líquido 80.00 € IVA (23%) 18.40 € TOTAL 98.40", text)
+
+    def test_pdf_omits_redundant_subtotal(self):
+        for hours, parts, stock in [(0, "1:1", [(1, 1)]), (1, "Nenhum", [])]:
+            rid = self.db.add_repair_with_stock_update(
+                "Teste", "000", "", "", "Teste", parts, 0, stock, hours_worked=hours
+            )
+            self.assertNotIn("Líquido sem mão de obra", self.pdf(rid))
 
     def test_free(self):
         rid = self.db.add_repair_with_stock_update("Teste", "000", "", "", "Tudo", "Nenhum", 0, [], hours_worked=0)
@@ -137,6 +157,10 @@ class Workshop(unittest.TestCase):
         with patch.object(updater, "PUBLIC_KEY", key.public_key().public_bytes_raw().hex()):
             sig = key.sign(updater.payload(version, file))
             updater.verify(version, file, sig)
+            with self.assertRaises(InvalidSignature):
+                updater.verify("1.10.1", file, sig)
+            with self.assertRaises(InvalidSignature):
+                updater.verify(version, file, Ed25519PrivateKey.generate().sign(updater.payload(version, file)))
             file.write_bytes(b"different")
             with self.assertRaises(InvalidSignature):
                 updater.verify(version, file, sig)

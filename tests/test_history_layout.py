@@ -17,7 +17,11 @@ class HistoryLayoutTests(unittest.TestCase):
                         self.assertLess(x + w, width)
                         previous = x + w
 
-    def test_compact_history_keeps_progress_and_amount(self):
+    def test_compact_history_keeps_payment_and_amount(self):
         compact = [key for key, *_ in columns("clients", 540)]
-        self.assertEqual(compact, ["id", "client", "repair_status", "total"])
-        self.assertIn("payment_status", [key for key, *_ in columns("clients", 950)])
+        self.assertEqual(compact, ["id", "client", "payment_status", "total"])
+        for section in ("clients", "history"):
+            for width in (540, 950, 1600):
+                keys = [key for key, *_ in columns(section, width)]
+                self.assertIn("payment_status", keys)
+                self.assertNotIn("repair_status", keys)

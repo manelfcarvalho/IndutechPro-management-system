@@ -27,6 +27,7 @@ def main():
         from scripts.demo import seed
 
         seed(db)
+        db.set_setting("table_clients", '{"mode":"Entregue","order":"repair_status","hidden":["repair_status"]}')
         assert len(db.get_all_repairs()) == 32
         def open_database():
             assert threading.current_thread() is not threading.main_thread()
@@ -289,6 +290,8 @@ def main():
 
         def check_panels():
             page = app.show_page("clients")
+            assert page.mode is None and page.payment is not None
+            assert page.grid_view.order != "repair_status" and "repair_status" not in page.grid_view.hidden
             page.reset()
             app.root.geometry("1280x800+0+0")
 

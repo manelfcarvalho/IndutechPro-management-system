@@ -1,3 +1,6 @@
-Coloque o ficheiro logo.png neste diretorio.
+The Windows build packages assets/logo.png as the fixed IndutechPro logo.
+Keep this file in place when building the executable.
 
-A aplicacao funcionara mesmo sem o logo, exibindo um placeholder com o nome da empresa.
+The components, datasheets and repairs subdirectories may contain private
+customer files. Keep them out of source control and distribution packages.
+Include them in full installation backups.

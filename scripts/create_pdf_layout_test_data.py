@@ -77,7 +77,6 @@ def main():
             hours_worked=1.5,
             problem_summary="Smartphone",
             device_imei="TEST-IMEI-000000",
-            repair_status="Pronto a Entregar",
             electricity_hours=0.5,
             package_weight=0.35,
             transport_cost=4.90,

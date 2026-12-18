@@ -1,20 +1,27 @@
-# IndutechPro
+# IndutechPro contributor instructions
 
-Aplicação desktop de gestão de empresa em Python 3.11+, CustomTkinter e SQLite. Usar português de Portugal nos textos visíveis. Usar «empresa» para designar a organização em toda a interface, documentação e exemplos. Usar «componente» e «componentes» para os artigos de stock. O Windows x64 é o alvo de distribuição.
+## Language and terminology
 
-## Antes de editar
-- Ler README.md, docs/OPERATIONS.md e as instruções locais aplicáveis. Verificar git status e preservar alterações alheias.
-- Trabalhar numa branch. Testar com dados sintéticos e bases temporárias. Nunca abrir, enviar ou modificar a base da empresa para testar.
-- Manter a compatibilidade das instalações existentes. Testar migrações em cópia e garantir recuperação antes de alterar o esquema.
+- Use European Portuguese for chat replies, questions and progress updates unless requested otherwise.
+- Use English for project documentation, new code comments, commit messages, pull request titles and descriptions, reviews, and release notes, even when the request is in Portuguese.
+- Keep the application, printed PDFs, and user-facing messages in European Portuguese. Quote exact interface labels in English documentation.
+- Use “empresa” for the company, “componente” for a stock item, “reparação” for a repair and “mão de obra” for labour. Payment is either “Pendente” or “Pago”. Keep repair progress out of the workflow.
 
-## Regras de negócio
-- Registar reparação e movimentos de stock na mesma transação. Não permitir quantidades negativas. Respeitar códigos antigos e identificadores atuais.
-- Usar database/pricing.py para valores monetários. Preservar os preços da reparação nas reimpressões. Distinguir líquido, IVA e total.
-- Não alterar fichas de clientes implicitamente. Uma exportação Excel não substitui uma cópia SQLite.
-- Atualizar widgets apenas na thread Tk. Fazer operações demoradas fora do ciclo de eventos.
+## Before editing
 
-## Validação e entrega
-- Instalar com python -m pip install -r requirements-dev.txt numa venv. Executar python -m unittest discover tests -v, python -m ruff check --select E9,F63,F7,F82 e python -m scripts.smoke_ui (xvfb-run -a em Linux sem ecrã).
-- Acrescentar um teste de regressão por correção. Testar os seis ecrãs no tamanho mínimo e normal. Para distribuição, confirmar a CI Windows e o teste do executável.
-- Nunca versionar chaves, dados reais, anexos privados, relatórios de clientes ou builds. Incluir apenas o logótipo fixo no pacote.
-- Separar a geração de artefactos da publicação. Publicar apenas versões aprovadas e assinadas. Não alterar a chave pública sem um plano de transição.
+Read [README.md](README.md), [operations](docs/OPERATIONS.md) and applicable local instructions. Check `git status`, preserve other work and use a feature branch. The supported distribution is Windows x64 with Python 3.11+ source, CustomTkinter and SQLite.
+
+Use synthetic data and temporary databases. Never test against the live company database or upload customer data. Test migrations on isolated copies and verify backup and recovery before schema changes. Preserve existing installations, including legacy fields when retiring a feature.
+
+## Business rules
+
+- Commit a repair and its stock movements in one transaction. Reject negative stock. Support legacy component codes and current IDs.
+- Use `database/pricing.py` for currency and rounding. Preserve recorded prices on reprints. Keep net, VAT and gross separate. A PDF breakdown must never change stored totals.
+- Do not silently edit customer records. Excel exports cannot replace SQLite backups.
+- Update widgets only on the Tk thread. Move slow operations off the event loop.
+
+## Verification and release
+
+Install `requirements-dev.txt` in a virtual environment. Follow the [validation commands](README.md#validation-and-packaging), including the UI smoke test. Check all six main screens at minimum and normal sizes, plus any affected secondary views. Add a regression test for each fix. Verify generated PDFs visually and check the amounts and page breaks.
+
+Never commit signing keys, databases, private attachments, customer reports or builds. Package only the fixed logo from application assets. Keep CI builds separate from release publication. Require approval, successful Windows CI and an isolated executable test before distributing a signed release. Follow the [release checklist](docs/RELEASES.md). Preserve the pinned public key unless there is a migration plan for existing clients.

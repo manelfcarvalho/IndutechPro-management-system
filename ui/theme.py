@@ -202,15 +202,6 @@ def status_badge_style(role="info"):
     }
 
 
-def repair_status_badge_style(status):
-    status_text = str(status or "")
-    if "Aguardar" in status_text:
-        return status_badge_style("warning")
-    if "Pronto" in status_text:
-        return status_badge_style("success")
-    return status_badge_style("info")
-
-
 def payment_status_badge_style(is_paid):
     return status_badge_style("success" if is_paid else "danger")
 
@@ -253,7 +244,7 @@ def _infer_button_role(button):
         return "secondary"
     if any(word in text for word in ("guardar", "salvar", "adicionar", "novo", "entrada", "pago")) or "#4caf50" in color:
         return "success"
-    if any(word in text for word in ("restaurar", "pendente", "progresso")) or "#ff9800" in color or "#f39c12" in color:
+    if any(word in text for word in ("restaurar", "pendente")) or "#ff9800" in color or "#f39c12" in color:
         return "warning"
     if "exportar" in text or "importar" in text or "#2196f3" in color or "#3b8ed0" in color:
         return "primary"

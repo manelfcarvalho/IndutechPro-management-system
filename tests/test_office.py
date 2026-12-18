@@ -43,12 +43,12 @@ class OfficeTests(unittest.TestCase):
 
     def test_counters_match_lists(self):
         summary = overview(self.db, 7)
-        self.assertEqual(summary["overdue"], read(self.db, Query("clients", mode="Em atraso"))[1])
-        self.assertEqual(summary["active"], read(self.db, Query("clients", mode="Em curso"))[1])
+        self.assertEqual(summary["repairs"], read(self.db, Query("clients"))[1])
+        self.assertEqual(summary["customers"], read(self.db, Query("client_list"))[1])
         self.assertEqual(summary["low"], read(self.db, Query("stock", mode="A encomendar"))[1])
         self.assertEqual(len(summary["series"]), 7)
         self.assertEqual(summary["series"][-1][0], date.today())
-        self.assertEqual(read(self.db, Query("clients", mode="Entregue", payment="Pendente"))[1], 5)
+        self.assertEqual(read(self.db, Query("clients", payment="Pendente"))[1], 21)
 
     def test_pagination_dates_and_sorting(self):
         rows, n, start = read(self.db, Query("clients", order="id", desc=True, offset=100))

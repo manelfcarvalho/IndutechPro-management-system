@@ -6,7 +6,6 @@ Gerencia conexões, tabelas e operações CRUD com pool de conexões
 import sqlite3
 import os
 from database import pricing, recovery
-from database.office import stage_values
 import threading
 import re
 import sys
@@ -74,7 +73,6 @@ REPAIRS_MAP = {
     'hours_worked': 'Horas Trabalho',
     'client_id': 'ID Cliente',
     'device_imei': 'IMEI',
-    'repair_status': 'Estado',
     'electricity_hours': 'Horas Eletricidade',
     'package_weight': 'Peso Pacote',
     'transport_cost': 'Custo Transporte',
@@ -324,17 +322,11 @@ class DatabaseManager(ClientOperationsMixin):
                 # Coluna já existe, ignorar erro
                 pass
             
-            # Migração: Adicionar coluna repair_status se não existir
-            try:
-                cursor.execute("ALTER TABLE repairs ADD COLUMN repair_status TEXT DEFAULT 'Em Análise'")
+            # Preservar a coluna histórica para compatibilidade com versões anteriores.
+            if not any(row[1] == "repair_status" for row in cursor.execute("PRAGMA table_info(repairs)")):
+                cursor.execute("ALTER TABLE repairs ADD COLUMN repair_status TEXT")
                 conn.commit()
-                # Atualizar registos existentes para terem o valor padrão
-                cursor.execute("UPDATE repairs SET repair_status = 'Em Análise' WHERE repair_status IS NULL")
-                conn.commit()
-            except sqlite3.OperationalError:
-                # Coluna já existe, ignorar erro
-                pass
-            
+
             # Migração: Adicionar colunas de custos adicionais
             try:
                 cursor.execute("ALTER TABLE repairs ADD COLUMN electricity_hours REAL DEFAULT 0.0")
@@ -393,9 +385,6 @@ class DatabaseManager(ClientOperationsMixin):
             """)
             cursor.execute("""
                 CREATE INDEX IF NOT EXISTS idx_repairs_device_imei ON repairs(device_imei)
-            """)
-            cursor.execute("""
-                CREATE INDEX IF NOT EXISTS idx_repairs_repair_status ON repairs(repair_status)
             """)
             cursor.execute("""
                 CREATE INDEX IF NOT EXISTS idx_repairs_payment_status ON repairs(payment_status)
@@ -1027,7 +1016,7 @@ class DatabaseManager(ClientOperationsMixin):
     # Operações de clientes vivem em database/managers/clients.py.
 
     
-    def add_repair(self, client: str, description: str, used_parts: str, total: float, payment_status: str = "Pendente", hours_worked: float = 1.0, client_id: int = None, problem_summary: str = "", device_imei: str = "", repair_status: str = "Em Análise", electricity_hours: float = 0.0, package_weight: float = 0.0, transport_cost: float = 0.0, labor_type: str = "labor1", warranty_number: str = "", horas_teste: float = 0.0, preco_hora_teste: float = 0.0) -> int:
+    def add_repair(self, client: str, description: str, used_parts: str, total: float, payment_status: str = "Pendente", hours_worked: float = 1.0, client_id: int = None, problem_summary: str = "", device_imei: str = "", electricity_hours: float = 0.0, package_weight: float = 0.0, transport_cost: float = 0.0, labor_type: str = "labor1", warranty_number: str = "", horas_teste: float = 0.0, preco_hora_teste: float = 0.0) -> int:
         """
         Adiciona uma nova reparação
         
@@ -1041,7 +1030,6 @@ class DatabaseManager(ClientOperationsMixin):
             client_id: ID do cliente (opcional, para ligação com tabela clients)
             problem_summary: Tipo de equipamento (opcional)
             device_imei: IMEI ou Número de Série do dispositivo (opcional)
-            repair_status: Estado do workflow da reparação (padrão: "Em Análise")
             electricity_hours: Horas de eletricidade utilizadas (padrão: 0.0)
             package_weight: Peso da encomenda em kg (padrão: 0.0)
             transport_cost: Custo de transporte calculado (padrão: 0.0)
@@ -1057,8 +1045,8 @@ class DatabaseManager(ClientOperationsMixin):
             cursor = conn.cursor()
             date_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
-                "INSERT INTO repairs (client, description, used_parts, total, date, payment_status, hours_worked, client_id, problem_summary, device_imei, repair_status, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (client, description, used_parts, total, date_str, payment_status, hours_worked, client_id, problem_summary, device_imei, repair_status, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste)
+                "INSERT INTO repairs (client, description, used_parts, total, date, payment_status, hours_worked, client_id, problem_summary, device_imei, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (client, description, used_parts, total, date_str, payment_status, hours_worked, client_id, problem_summary, device_imei, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste)
             )
             repair_id = cursor.lastrowid
             conn.commit()
@@ -1078,7 +1066,6 @@ class DatabaseManager(ClientOperationsMixin):
         hours_worked: float = 1.0,
         problem_summary: str = "",
         device_imei: str = "",
-        repair_status: str = "Em Análise",
         electricity_hours: float = 0.0,
         package_weight: float = 0.0,
         transport_cost: float = 0.0,
@@ -1152,8 +1139,8 @@ class DatabaseManager(ClientOperationsMixin):
 
             date_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
-                "INSERT INTO repairs (client, description, used_parts, total, date, payment_status, hours_worked, client_id, problem_summary, device_imei, repair_status, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (client, description, used_parts, total, date_str, payment_status, hours_worked, client_id, problem_summary, device_imei, repair_status, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste)
+                "INSERT INTO repairs (client, description, used_parts, total, date, payment_status, hours_worked, client_id, problem_summary, device_imei, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (client, description, used_parts, total, date_str, payment_status, hours_worked, client_id, problem_summary, device_imei, electricity_hours, package_weight, transport_cost, labor_type, warranty_number, horas_teste, preco_hora_teste)
             )
             repair_id = cursor.lastrowid
             conn.execute("UPDATE repairs SET due_date=?, warranty_until=? WHERE id=?", (due_date, warranty_until, repair_id))
@@ -1204,26 +1191,6 @@ class DatabaseManager(ClientOperationsMixin):
                 conn.commit()
                 return new_status
             return "Pendente"
-    
-    def update_repair_status(self, repair_id: int, new_status: str) -> bool:
-        """
-        Atualiza o estado do workflow de uma reparação
-        
-        Args:
-            repair_id: ID da reparação
-            new_status: Novo estado ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
-        
-        Returns:
-            True se sucesso
-        """
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                "UPDATE repairs SET repair_status = ? WHERE id = ?",
-                (new_status, repair_id)
-            )
-            conn.commit()
-            return cursor.rowcount > 0
     
     def update_repair_with_stock_validation(self, repair_id: int, new_data_dict: Dict[str, Any], *, original=None, confirmed_net=None, expected_vat=None) -> bool:
         """
@@ -1421,7 +1388,6 @@ class DatabaseManager(ClientOperationsMixin):
     def get_all_repairs(
         self,
         payment_filter: Optional[str] = None,
-        status_filter: Optional[str] = None,
         date_start: Optional[str] = None,
         date_end: Optional[str] = None,
         limit: int = 50, offset: int = 0
@@ -1431,7 +1397,6 @@ class DatabaseManager(ClientOperationsMixin):
         
         Args:
             payment_filter: Filtro opcional por status de pagamento ("Pago" ou "Pendente")
-            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
             date_start: Data início (YYYY-MM-DD) para filtrar por intervalo (opcional)
             date_end: Data fim (YYYY-MM-DD) para filtrar por intervalo (opcional)
             limit: Limite máximo de linhas a devolver (padrão: 50)
@@ -1450,11 +1415,6 @@ class DatabaseManager(ClientOperationsMixin):
             if payment_filter and payment_filter != "All":
                 conditions.append("payment_status = ?")
                 params.append(payment_filter)
-            
-            if status_filter and status_filter != "All":
-                values = stage_values(status_filter)
-                conditions.append("repair_status IN (" + ",".join("?" for _ in values) + ")")
-                params.extend(values)
             
             # Filtro por datas (comparar apenas YYYY-MM-DD; a coluna date pode ter hora)
             if date_start:
@@ -1478,7 +1438,6 @@ class DatabaseManager(ClientOperationsMixin):
         self,
         search_term: str,
         payment_filter: Optional[str] = None,
-        status_filter: Optional[str] = None,
         date_start: Optional[str] = None,
         date_end: Optional[str] = None,
         limit: int = 50, offset: int = 0
@@ -1494,7 +1453,6 @@ class DatabaseManager(ClientOperationsMixin):
         Args:
             search_term: Termo de pesquisa
             payment_filter: Filtro opcional por status de pagamento ("Pago" ou "Pendente")
-            status_filter: Filtro opcional por status do workflow ("Em Análise", "Aguardar Componentes", "Pronto a Entregar")
             date_start: Data início (YYYY-MM-DD) para filtrar por intervalo (opcional)
             date_end: Data fim (YYYY-MM-DD) para filtrar por intervalo (opcional)
             limit: Limite máximo de linhas a devolver (padrão: 50)
@@ -1533,11 +1491,6 @@ class DatabaseManager(ClientOperationsMixin):
             if payment_filter and payment_filter != "All":
                 query += " AND r.payment_status = ?"
                 params.append(payment_filter)
-            
-            if status_filter and status_filter != "All":
-                values = stage_values(status_filter)
-                query += " AND r.repair_status IN (" + ",".join("?" for _ in values) + ")"
-                params.extend(values)
             
             if date_start:
                 query += " AND substr(r.date, 1, 10) >= ?"
@@ -2502,8 +2455,6 @@ class DatabaseManager(ClientOperationsMixin):
                                 cleaned = client_name_clean  # Usar nome limpo
                             elif key == 'description' and (not cleaned or cleaned == ""):
                                 cleaned = "N/A"
-                            elif key == 'repair_status' and (not cleaned or cleaned == ""):
-                                cleaned = "Em Análise"
                             elif key == 'payment_status' and (not cleaned or cleaned == ""):
                                 cleaned = "Pendente"
                             elif key == 'date' and (not cleaned or cleaned == ""):

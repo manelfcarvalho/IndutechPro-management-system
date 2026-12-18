@@ -5,9 +5,9 @@ from datetime import date
 
 import customtkinter as c
 
-from database.office import STAGES, overview
+from database.office import overview
 from ui import kit as k
-from ui.grid import SWATCHES, Grid
+from ui.grid import Grid
 from ui.utils import run_db_operation
 
 
@@ -24,15 +24,13 @@ class Overview(c.CTkFrame):
         title.grid(row=0, column=0, sticky="ew", pady=(0, 16))
         k.label(title, "Visão geral", 27, k.INK, True).pack(side="left")
         k.button(title, "Nova reparação", lambda: app.show_page("service"), "main", "plus", 154).pack(side="right")
-        self.overdue = k.button(title, "Em atraso", lambda: app.browse("clients", "Em atraso"), "quiet", "clock", 136)
-        self.overdue.pack(side="right", padx=8)
         metrics = k.frame(self)
         metrics.grid(row=1, column=0, sticky="ew", pady=(0, 14))
         self.stats = []
         for i, (name, mark, color, options) in enumerate(
             [
-                ("Em curso", "clock", k.BLUE, ("clients", "Em curso", "")),
-                ("Para entrega", "check", k.GREEN, ("clients", STAGES[2], "")),
+                ("Reparações", "clients", k.BLUE, ("clients", "", "")),
+                ("Clientes", "client_list", k.GREEN, ("client_list", "", "")),
                 ("A receber", "money", k.ORANGE, ("clients", "", "Pendente")),
                 ("A encomendar", "stock", k.GOLD, ("stock", "A encomendar", "")),
             ]
@@ -53,7 +51,7 @@ class Overview(c.CTkFrame):
         self.middle.grid(row=2, column=0, sticky="ew", pady=(0, 14))
         self.middle.grid_columnconfigure(0, weight=1)
         revenue = k.card(self.middle, height=221)
-        revenue.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
+        revenue.grid(row=0, column=0, sticky="nsew")
         revenue.grid_propagate(False)
         revenue.grid_columnconfigure(0, weight=1)
         revenue.grid_rowconfigure(2, weight=1)
@@ -67,27 +65,6 @@ class Overview(c.CTkFrame):
         self.chart.bind("<Configure>", lambda e: self.draw())
         self.chart.bind("<Motion>", self.hover)
         self.chart.bind("<Leave>", lambda e: self.chart.delete("hover"))
-        distribution = k.card(self.middle, width=277, height=221)
-        distribution.grid(row=0, column=1, sticky="nsew")
-        distribution.pack_propagate(False)
-        k.label(distribution, "Estado das reparações", 15, k.INK, True).pack(anchor="w", padx=16, pady=(15, 10))
-        self.strip = tk.Canvas(distribution, bg=k.PANEL, height=8, highlightthickness=0)
-        self.strip.pack(fill="x", padx=17, pady=(0, 10))
-        self.strip.bind("<Configure>", lambda e: self.draw_strip())
-        self.legend = []
-        for stage in STAGES:
-            row = k.frame(distribution)
-            row.pack(fill="x", padx=16, pady=5)
-            dot = k.label(row, "●", 13, SWATCHES[stage][0])
-            dot.pack(side="left")
-            desc = k.label(row, stage, 13, k.MUTED)
-            desc.pack(side="left", padx=8)
-            number = k.label(row, "—", 13, k.INK, True)
-            number.pack(side="right")
-            self.legend.append(number)
-            for widget in (row, desc, dot, number):
-                k.pointer(widget)
-                widget.bind("<Button-1>", lambda e, s=stage: app.browse("clients", s))
 
         bottom = k.card(self)
         bottom.grid(row=3, column=0, sticky="nsew")
@@ -123,36 +100,16 @@ class Overview(c.CTkFrame):
                 self.table.show([], f"Erro ao carregar os dados da empresa · {error}")
                 return
             self.dashboard_data = data
-            self.overdue.configure(
-                text=f"{data['overdue']} em atraso", text_color=k.GOLD if data["overdue"] else k.MUTED
-            )
-            values = [data["active"], data["stages"].get(STAGES[2], 0), k.money(data["unpaid"]), data["low"]]
+            values = [data["repairs"], data["customers"], k.money(data["unpaid"]), data["low"]]
             for label, value in zip(self.stats, values):
                 label.configure(
                     text=str(value), font=k.font(16 if len(str(value)) > 9 else 21 if "€" in str(value) else 24, True)
                 )
-            for stage, label in zip(STAGES, self.legend):
-                label.configure(text=str(data["stages"].get(stage, 0)))
             self.amount.configure(text=k.money(sum(n for _, n in data["series"])) + "   ·   sem IVA")
             self.table.show(data["recent"], "Ainda não há reparações. Registe a primeira reparação.")
-            self.draw_strip()
             self.draw()
 
         run_db_operation(self.app.root, lambda: overview(self.app.db_manager, days), display)
-
-    def draw_strip(self):
-        if not self.dashboard_data:
-            return
-        canvas = self.strip
-        canvas.delete("all")
-        counts = self.dashboard_data["stages"]
-        total = sum(counts.values()) or 1
-        x = 0
-        for stage in STAGES:
-            w = canvas.winfo_width() * counts.get(stage, 0) / total
-            if w > 0:
-                canvas.create_rectangle(x, 0, x + max(1, w - 2), 8, fill=SWATCHES[stage][0], outline="")
-            x += w
 
     def draw(self):
         canvas = self.chart

@@ -1,16 +1,13 @@
 import unittest
 from unittest.mock import patch
 
-from ui.theme import icon_button_style, payment_status_badge_style, repair_status_badge_style
+from ui.theme import icon_button_style, payment_status_badge_style
 
 
 class ThemeStyleTests(unittest.TestCase):
     def test_status_badge_styles_are_button_kwargs(self):
         with patch("ui.theme.font", return_value=("font", 11, "bold")):
             for style in (
-                repair_status_badge_style("Em Analise"),
-                repair_status_badge_style("Aguardar Componentes"),
-                repair_status_badge_style("Pronto a Entregar"),
                 payment_status_badge_style(True),
                 payment_status_badge_style(False),
             ):

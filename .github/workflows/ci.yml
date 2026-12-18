@@ -51,13 +51,13 @@ jobs:
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m unittest discover tests -v
       - run: python build_exe.py
-      - name: Testar executável isolado
+      - name: Test the executable in isolation
         run: |
           $env:INDUTECH_START_MS = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
           $p = Start-Process dist/Indutechpro.exe -ArgumentList '--self-test' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "Falha no arranque" }
+          if ($p.ExitCode -ne 0) { throw "Startup failed" }
           Get-Content (Join-Path $env:RUNNER_TEMP "indutech-startup.txt")
-          if (Test-Path dist/database) { throw "Dados criados na pasta de distribuição" }
+          if (Test-Path dist/database) { throw "Unexpected data in the distribution directory" }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Indutechpro-windows-x64
