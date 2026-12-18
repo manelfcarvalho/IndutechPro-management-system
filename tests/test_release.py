@@ -157,6 +157,10 @@ class Workshop(unittest.TestCase):
         with patch.object(updater, "PUBLIC_KEY", key.public_key().public_bytes_raw().hex()):
             sig = key.sign(updater.payload(version, file))
             updater.verify(version, file, sig)
+            with self.assertRaises(InvalidSignature):
+                updater.verify("1.10.1", file, sig)
+            with self.assertRaises(InvalidSignature):
+                updater.verify(version, file, Ed25519PrivateKey.generate().sign(updater.payload(version, file)))
             file.write_bytes(b"different")
             with self.assertRaises(InvalidSignature):
                 updater.verify(version, file, sig)
