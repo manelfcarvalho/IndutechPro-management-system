@@ -70,7 +70,7 @@ class RepairEditor(ServicePage):
                 else value or "",
             )
         self.description_text.insert("1.0", row["description"] or "")
-        labor = next((name for name, code in self.labor_types.items() if code == row["labor_type"]), "Trabalho 1")
+        labor = next((name for name, code in self.labor_types.items() if code == row["labor_type"]), "Mão de Obra 1")
         self.labor_type_segmented.set(labor)
         self.on_labor_type_changed(labor)
         if row.get("horas_teste"):

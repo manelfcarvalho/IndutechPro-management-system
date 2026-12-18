@@ -86,7 +86,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         "horas_teste",
     )
     cost_defaults = {"hours": "1", "horas_teste": "1", "electricity_hours": "0", "package_weight": "0"}
-    labor_types = {"Trabalho 1": "labor1", "Trabalho 2": "labor2", "Placas": "placas"}
+    labor_types = {"Mão de Obra 1": "labor1", "Mão de Obra 2": "labor2", "Placas": "placas"}
     tabs = ("Identificação", "Componentes", "Custos")
 
     def __init__(self, parent, app):
@@ -158,7 +158,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         k.label(self.summary, "Total com IVA", 12, k.MUTED).pack(side="bottom", anchor="w", padx=15)
         self.costs = []
         for i, name in enumerate(
-            ("Componentes", "Trabalho", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")
+            ("Componentes", "Mão de obra", "Eletricidade", "Transporte", "Testes", "Líquido", "IVA")
         ):
             if i == 5:
                 k.frame(self.summary, k.EDGE, height=1).pack(fill="x", padx=15, pady=4)
@@ -274,7 +274,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         self.refresh_selected_list()
 
     def build_costs(self, body):
-        self.section(body, "Trabalho")
+        self.section(body, "Mão de obra")
         self.labor_type_segmented = k.menu(body, list(self.labor_types), self.on_labor_type_changed)
         self.labor_type_segmented.pack(fill="x", padx=10, pady=(0, 7))
         self.pair(body, ("hours", "Horas", "1"), ("electricity_hours", "Eletricidade · h", "0"))
@@ -495,7 +495,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 text="  ·  ".join(
                     f"{name} {k.money(rate)}"
                     for name, rate in zip(
-                        ("Trabalho 1", "Trabalho 2", "Placa", "Eletricidade", "Teste"), self.rates.values()
+                        ("Mão de obra 1", "Mão de obra 2", "Placa", "Eletricidade", "Teste"), self.rates.values()
                     )
                 )
             )
@@ -513,7 +513,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
 
     def values(self):
         labor = self.labor_types[self.labor_type_segmented.get()]
-        hours = quantity(self.hours_entry.get(), "Trabalho")
+        hours = quantity(self.hours_entry.get(), "Mão de obra")
         elec = quantity(self.electricity_hours_entry.get(), "Eletricidade")
         weight = quantity(self.package_weight_entry.get(), "Peso")
         tests = quantity(self.horas_teste_entry.get(), "Testes") if self.test_toggle.get() else 0
@@ -578,8 +578,8 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
         for name, entry in self.entries.items():
             entry.delete(0, "end")
             entry.insert(0, self.cost_defaults.get(name, ""))
-        self.labor_type_segmented.set("Trabalho 1")
-        self.on_labor_type_changed("Trabalho 1")
+        self.labor_type_segmented.set("Mão de Obra 1")
+        self.on_labor_type_changed("Mão de Obra 1")
         self.test_toggle.deselect()
         self.toggle_test_fields()
         self.refresh_selected_list()
@@ -689,9 +689,9 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
                 isinstance(data[field], str) for field in (*self.draft_fields, "description")
             ):
                 raise ValueError
-            # Drafts from 1.2.1 used the previous display labels.
-            if data["labor"] in ("Mão de Obra 1", "Mão de Obra 2"):
-                data["labor"] = "Trabalho " + data["labor"][-1]
+            # Accept drafts saved by the experimental component editor.
+            if data["labor"] in ("Trabalho 1", "Trabalho 2"):
+                data["labor"] = "Mão de Obra " + data["labor"][-1]
             if data["labor"] not in self.labor_types or data["test"] not in (0, 1):
                 raise ValueError
             if data["client_id"] is not None and (

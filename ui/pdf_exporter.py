@@ -95,7 +95,7 @@ def _lines(row, snapshot, db):
         if qty:
             parts.append(dict(code=code, name=title, qty=qty, price=price, total=line(qty, price)))
 
-    add("SERV", "Reparação de placa" if labor == "placas" else "Trabalho · horas", row.get("hours_worked", 1), rate)
+    add("SERV", "Reparação de placa" if labor == "placas" else "Mão de obra · horas", row.get("hours_worked", 1), rate)
     add("TEST", "Testes de diagnóstico · horas", row.get("horas_teste"), row.get("preco_hora_teste") or 0)
     add(
         "ENER",

@@ -78,7 +78,7 @@ REPAIRS_MAP = {
     'electricity_hours': 'Horas Eletricidade',
     'package_weight': 'Peso Pacote',
     'transport_cost': 'Custo Transporte',
-    'labor_type': 'Tipo de trabalho',
+    'labor_type': 'Tipo Mão de Obra',
     'warranty_number': 'Nº Garantia',
     'horas_teste': 'Horas Teste',
     'preco_hora_teste': 'Preço Hora Teste',
@@ -1042,7 +1042,7 @@ class DatabaseManager(ClientOperationsMixin):
             electricity_hours: Horas de eletricidade utilizadas (padrão: 0.0)
             package_weight: Peso da encomenda em kg (padrão: 0.0)
             transport_cost: Custo de transporte calculado (padrão: 0.0)
-            labor_type: Tipo de trabalho ('labor1', 'labor2', ou 'placas') (padrão: 'labor1')
+            labor_type: Tipo de mão de obra ('labor1', 'labor2', ou 'placas') (padrão: 'labor1')
             warranty_number: Número de garantia ou seguradora (opcional)
             horas_teste: Horas gastas em testes/diagnóstico (padrão: 0.0)
             preco_hora_teste: Preço por hora de teste (padrão: 0.0)
@@ -1658,7 +1658,7 @@ class DatabaseManager(ClientOperationsMixin):
         # Inverter o mapeamento: {'ID': 'id', 'Nome': 'name', ...}
         inv_map = {v: k for k, v in mapping_dict.items()}
         if mapping_dict is REPAIRS_MAP:
-            inv_map["Tipo Mão de Obra"] = "labor_type"
+            inv_map["Tipo de trabalho"] = "labor_type"
             inv_map.update({"Peças Utilizadas": "used_parts", "Pecas Utilizadas": "used_parts"})
         db_data = {}
         

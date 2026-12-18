@@ -134,7 +134,7 @@ Isto nao apaga a base de dados, backups, assets nem executaveis.
 - Gestao de stock e componentes
 - Registo de reparacoes
 - Estados de reparacao e pagamento
-- Calculo de trabalho, eletricidade, transporte e testes
+- Cálculo de mão de obra, eletricidade, transporte e testes
 - Geracao de PDF
 - Importacao/exportacao Excel
 - Backups automaticos da base de dados

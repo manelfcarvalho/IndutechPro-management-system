@@ -59,7 +59,7 @@ def saved_pricing(row):
         refs = (row.get("used_parts") or "").replace(" ", "")
         if ("" if refs == "Nenhum" else refs) != ",".join(f"{p['id']}:{p['qty']}" for p in parts):
             return {}
-        return {"parts": parts, "rate": quantity(old["labor"]["rate"], "Trabalho")}
+        return {"parts": parts, "rate": quantity(old["labor"]["rate"], "Mão de obra")}
     except (ValueError, KeyError, TypeError, ArithmeticError, RecursionError):
         return {}
 
