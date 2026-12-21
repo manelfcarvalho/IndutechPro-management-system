@@ -40,6 +40,8 @@ For example, a repair with €45 labour and €35 in other charges shows €35 e
 
 ## Finding records and equipment
 
+If a customer, repair or component changes while you have it open, reopen the record and review the current values before saving or deleting it.
+
 Click a repair, customer or component to open its details. The list stays visible alongside the details when space allows. Close the panel or press Esc to return. Repair and component editors open in their own windows.
 
 **Colunas** hides optional columns or restores the table. Click a heading to sort. The arrow shows the direction. The database remembers sort order and column choices for each list, plus repair payment and date filters. Stock always starts with **Todo o stock** when the application opens. Free-text searches are temporary. Use × to clear search, filters and sorting.
@@ -51,6 +53,9 @@ Enter a serial number or IMEI in **Nova reparação** and choose **Ver históric
 - Search **Stock** by code, name, family, supplier, reference or location. Searches ignore case and accents and allow common spacing and hyphen variations in references. Exact codes and names appear first in the default order. With a stock filter active, select **Pesquisar em todo o stock** to keep the search text and include all balances. Keyboard-style barcode scanners can send a code followed by Enter. Use **Entrada** for deliveries. **Inventário** shows quantities and recorded stock movements. Select **Esgotado** to see only components with zero units.
 - In **Família**, type the first letters to see existing families. Click a suggestion or use the arrow keys and Enter. Escape hides the list. You can also type a new family and save the component.
 - **Localização** is an optional physical storage reference such as a shelf or drawer.
+- Stock uses the current quantity. New databases omit the retired minimum field. Older installations keep any stored thresholds for compatibility. The application ignores them.
+- To retire a component used in a repair, set its quantity to zero. Deleting a linked component would prevent stock returns. For modern repairs, changing a code keeps the movement history together and preserves the original reference on saved PDFs. A legacy repair linked directly by code blocks renaming.
+- Unit prices can have fractions of a cent. The application rounds line amounts to cents after multiplying by the quantity.
 - Editing a component preserves the sale price until you change it or select **Aplicar margem ao preço**. Use **Stock → Margem** for the suggested margin on new items. Repricing existing items requires confirmation. Items without a positive purchase cost keep their prices. Reopen a record if another edit changed it.
 - Receipts exclude VAT. Older paid repairs without a payment date use their creation date. Estimated margin deducts component costs only. Reports compare the elapsed period with the corresponding previous period, capped at its last available day. Switch between individual intervals and cumulative totals.
 - Use Excel for data exchange. Keep a verified SQLite backup before importing changes.

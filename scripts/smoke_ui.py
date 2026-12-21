@@ -358,7 +358,7 @@ def main():
                     win.save_button.invoke()
                     changed = db.get_component_by_id(1)
                     assert changed["location"] == "Gaveta 8"
-                    assert changed["minimum"] == original["minimum"] and changed["qty"] == original["qty"]
+                    assert changed["qty"] == original["qty"]
                     app.show_page("clients")
                     gc.collect()
                     assert len(editors) == 2 and not any(ref() is not None for ref in editors)

@@ -155,14 +155,20 @@ class HomePage(ctk.CTkFrame):
         payments = [dict(r, date=r.get("paid_at") or r["date"]) for r in repairs if self._is_paid(r)]
         received = self._filter_repairs(payments, bounds["start"], bounds["end"])
         previous_received = self._filter_repairs(payments, bounds["previous_start"], bounds["previous_end"])
-        current_parts = self._collect_parts(current_repairs)
-        previous_parts = self._collect_parts(previous_repairs)
+        # Resolve legacy codes once per report, including codes with embedded commas.
+        components = {}
+        if any("(" in (row.get("used_parts") or "") for row in repairs):
+            with self.app.db_manager.get_connection() as conn:
+                components = {
+                    row["code"]: dict(row) for row in conn.execute("SELECT code, preco_compra FROM components")
+                }
+        current_parts = self._collect_parts(current_repairs, components)
+        previous_parts = self._collect_parts(previous_repairs, components) if bounds["has_previous"] else []
         # Only jobs predating price snapshots need a lookup in the live catalogue.
         for row in received:
             row["_saved_parts"] = saved_pricing(row).get("parts")
         legacy = [r for r in received if r["_saved_parts"] is None]
-        component_ids = sorted({ref for ref, _ in self._collect_parts(legacy) if isinstance(ref, int)})
-        components = {}
+        component_ids = sorted({ref for ref, _ in self._collect_parts(legacy, components) if isinstance(ref, int)})
         for i in range(0, len(component_ids), 500):
             components.update(self.app.db_manager.get_components_by_ids(component_ids[i : i + 500]))
 
@@ -397,22 +403,14 @@ class HomePage(ctk.CTkFrame):
             series.append((label, total))
         return series
 
-    def _collect_parts(self, repairs):
-        parts = []
-        for repair in repairs or []:
-            used_parts = repair.get("used_parts") or ""
-            try:
-                parsed = self.app.db_manager._parse_used_parts(used_parts)
-            except Exception:
-                parsed = []
-            for ref, qty in parsed:
-                try:
-                    qty = int(qty)
-                except (TypeError, ValueError):
-                    qty = 0
-                if qty > 0:
-                    parts.append((ref, qty))
-        return parts
+    def _collect_parts(self, repairs, components=None):
+        parse = self.app.db_manager._parse_used_parts
+        return [
+            (ref, qty)
+            for repair in repairs
+            for ref, qty in parse(repair.get("used_parts"), valid_codes=components)
+            if qty > 0
+        ]
 
     def _unpaid_repairs_count(self, repairs):
         return sum(1 for repair in repairs if not self._is_paid(repair))
@@ -425,9 +423,7 @@ class HomePage(ctk.CTkFrame):
         if items is not None:
             return self._safe_float(repair["total"]) - sum(i["cost"] * i["qty"] for i in items)
         cost = 0.0
-        for ref, qty in self._collect_parts([repair]):
-            if not isinstance(ref, int):
-                continue
+        for ref, qty in self._collect_parts([repair], components):
             component = components.get(ref, {})
             cost += self._safe_float(component.get("preco_compra")) * qty
         return self._safe_float(repair["total"]) - cost

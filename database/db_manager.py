@@ -5,7 +5,7 @@ Gerencia conexões, tabelas e operações CRUD com pool de conexões
 
 import sqlite3
 import os
-from database import pricing, recovery
+from database import pricing, recovery, stock_form
 import threading
 import re
 import sys
@@ -425,7 +425,7 @@ class DatabaseManager(ClientOperationsMixin):
                 ("repairs", "technical_notes", "TEXT"), ("repairs", "pricing", "TEXT"), ("repairs", "paid_at", "TEXT"),
                 ("repairs", "due_date", "TEXT"), ("repairs", "warranty_until", "TEXT"),
                 ("repairs", "invoice_ref", "TEXT"),
-                ("components", "location", "TEXT"), ("components", "minimum", "INTEGER DEFAULT 5"),
+                ("components", "location", "TEXT"),
             ]:
                 if name not in {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
@@ -516,6 +516,8 @@ class DatabaseManager(ClientOperationsMixin):
         Returns:
             True se sucesso, False se código já existe
         """
+        if type(qty) is not int or not 0 <= qty <= stock_form.MAX_UNITS:
+            return False
         try:
             with self.get_connection() as conn:
                 cursor = conn.cursor()
@@ -618,7 +620,7 @@ class DatabaseManager(ClientOperationsMixin):
         with self.get_connection() as conn:
             codes = None
             if text and "(" in text:
-                codes = [r[0] for r in conn.execute("SELECT code FROM components")]
+                codes = {r[0] for r in conn.execute("SELECT code FROM components")}
             parts = self._parse_used_parts(text, valid_codes=codes)
             found = {}
             for column, kind in (("id", int), ("code", str)):
@@ -627,144 +629,78 @@ class DatabaseManager(ClientOperationsMixin):
                     batch = keys[start:start + 500]
                     marks = ",".join("?" for _ in batch)
                     rows = conn.execute(
-                        f"SELECT id, code, name, price, qty FROM components WHERE {column} IN ({marks})", batch
+                        f"SELECT id, code, name, price, qty, preco_compra FROM components WHERE {column} IN ({marks})", batch
                     )
                     found.update((row[column], dict(row)) for row in rows)
             return [(ref, qty, found.get(ref)) for ref, qty in parts]
 
-    def _parse_used_parts(self, used_parts_str: str, valid_codes: Optional[List[str]] = None) -> List[tuple]:
-        """
-        Parse used_parts string para extrair (id, qty) tuples ou (code, qty) para compatibilidade
-        
-        Suporta dois formatos:
-        - Novo formato: "ID:QTY,ID:QTY" (preferido, evita problemas com caracteres especiais)
-        - Formato antigo: "Code (Qty), Code (Qty)" (para compatibilidade com dados existentes)
-        
-        Args:
-            used_parts_str: String no formato "ID:QTY,ID:QTY" ou "Code (Qty), Code (Qty)"
-            valid_codes: Lista opcional de códigos válidos para greedy matching (formato antigo)
-        
-        Returns:
-            Lista de tuplas (id_or_code, qty) onde:
-            - Se formato novo: id_or_code é int (component ID)
-            - Se formato antigo: id_or_code é str (component code)
-            - qty é sempre int
-        """
-        if not used_parts_str or str(used_parts_str).strip() == "" or str(used_parts_str).strip() == "Nenhum":
+    @staticmethod
+    def _parse_used_parts(used_parts_str, valid_codes=None):
+        """Read ID:qty pairs or old code (qty) lists. Writes additionally require _checked_stock."""
+        text = str(used_parts_str or "").strip()
+        if not text or text == "Nenhum":
             return []
-        
-        components = []
-        parts_str = str(used_parts_str).strip()
-        
-        # Detectar formato: novo (ID:QTY) ou antigo (Code (Qty))
-        # Se contém ":" e não contém "(", assume formato novo
-        if ":" in parts_str and "(" not in parts_str:
-            # Novo formato: "ID:QTY,ID:QTY"
-            parts_list = parts_str.split(",")
-            for part_str in parts_list:
-                part_str = part_str.strip()
-                if not part_str:
-                    continue
-                
-                # Formato: "ID:QTY"
-                if ":" in part_str:
+        parts = []
+        if "(" not in text:
+            for field in text.split(","):
+                key, sep, count = field.partition(":")
+                if not sep and ":" not in text and key.strip():
+                    parts.append((key.strip(), 1))
+                elif sep:
                     try:
-                        comp_id_str, qty_str = part_str.split(":", 1)
-                        comp_id = int(comp_id_str.strip())
-                        qty = int(qty_str.strip())
-                        components.append((comp_id, qty))
-                    except (ValueError, AttributeError):
-                        # Se não conseguir converter, ignorar
+                        parts.append((int(key), int(count)))
+                    except ValueError:
                         continue
-                else:
-                    # Formato inválido, ignorar
-                    continue
-        else:
-            # Formato antigo: "Code (Qty), Code (Qty)" - para compatibilidade
-            # Usar greedy matching se valid_codes for fornecido
+            return parts
+
+        # A comma may be part of a reference. Only a quantity followed by a comma or
+        # the end of the string can delimit a line. Prefer the longest known code.
+        if isinstance(valid_codes, (tuple, list)):
+            valid_codes = set(valid_codes)
+        stops = list(re.finditer(r"\(([0-9]+)x?\)(?=\s*(?:,|$))", text))
+        start = 0
+        for index, stop in enumerate(stops):
+            if stop.start() < start:
+                continue
             if valid_codes:
-                # Greedy matching: tentar encontrar o código mais longo que corresponde
-                # Ordenar códigos por tamanho (mais longo primeiro) para greedy matching
-                sorted_codes = sorted(valid_codes, key=len, reverse=True)
-                
-                # Processar string caractere por caractere, tentando encontrar matches
-                remaining = parts_str
-                while remaining:
-                    remaining = remaining.strip()
-                    if not remaining:
+                for candidate in reversed(stops[index + 1:]):
+                    if text[start:candidate.start()].strip() in valid_codes:
+                        stop = candidate
                         break
-                    
-                    # Tentar encontrar um padrão "Code (Qty)" começando do início
-                    best_match = None
-                    best_code = None
-                    best_qty = 1
-                    
-                    # Tentar cada código válido (do mais longo para o mais curto)
-                    for code in sorted_codes:
-                        # Escapar caracteres especiais do código para regex
-                        escaped_code = re.escape(code)
-                        # Padrão: código seguido de espaços opcionais, depois (Qty)
-                        pattern = rf"^{escaped_code}\s*\((\d+)x?\)"
-                        match = re.match(pattern, remaining)
-                        if match:
-                            # Encontrou match, usar este (é o mais longo devido à ordenação)
-                            best_match = match
-                            best_code = code
-                            try:
-                                best_qty = int(match.group(1).strip())
-                            except ValueError:
-                                best_qty = 1
-                            break
-                    
-                    if best_match and best_code:
-                        # Adicionar componente encontrado
-                        components.append((best_code, best_qty))
-                        # Remover parte processada (código + (Qty))
-                        match_end = best_match.end()
-                        remaining = remaining[match_end:]
-                        # Remover vírgula e espaços seguintes se existirem
-                        remaining = remaining.lstrip(", ").lstrip()
-                    else:
-                        # Não encontrou match, tentar padrão genérico como fallback
-                        match = re.match(r"^(.+?)\s*\((\d+)x?\)", remaining)
-                        if match:
-                            code = match.group(1).strip()
-                            try:
-                                qty = int(match.group(2).strip())
-                                components.append((code, qty))
-                            except ValueError:
-                                components.append((code, 1))
-                            # Remover parte processada
-                            match_end = match.end()
-                            remaining = remaining[match_end:].lstrip(", ").lstrip()
-                        else:
-                            # Não conseguiu fazer match, parar para evitar loop infinito
-                            break
-            else:
-                # Fallback: método antigo (pode falhar com códigos contendo vírgulas)
-                # Split by comma (pode ter espaço após vírgula)
-                parts_list = parts_str.split(",")
-                for part_str in parts_list:
-                    part_str = part_str.strip()
-                    if not part_str:
-                        continue
-                    
-                    # Try to match pattern: "Code (Qty)" or "Code (Qty)x"
-                    match = re.match(r"(.+?)\s*\((\d+)x?\)", part_str)
-                    if match:
-                        code = match.group(1).strip()
-                        try:
-                            qty = int(match.group(2).strip())
-                            components.append((code, qty))
-                        except ValueError:
-                            # Se não conseguir converter qty, tratar como 1
-                            components.append((code, 1))
-                    else:
-                        # If no pattern match, treat entire string as code with qty=1
-                        components.append((part_str, 1))
-        
-        return components
-    
+            code = text[start:stop.start()].strip()
+            if code:
+                parts.append((code, int(stop.group(1))))
+            start = stop.end()
+            while start < len(text) and (text[start] == "," or text[start].isspace()):
+                start += 1
+        return parts
+
+    def _protect_component(self, conn, component, *, renaming=False):
+        """Check links in the same write transaction as the change."""
+        code, key = component["code"], component["id"]
+        codes = None
+        for row in conn.execute(
+            "SELECT id,used_parts FROM repairs WHERE instr(used_parts, ?) OR instr(used_parts, ?)",
+            (code, str(key)),
+        ):
+            text = row["used_parts"]
+            if "(" in text and codes is None:
+                codes = {r[0] for r in conn.execute("SELECT code FROM components")}
+            for ref, _ in self._parse_used_parts(text, codes):
+                if ref == code or (not renaming and ref == key):
+                    action = "alterar o código deste" if renaming else "eliminar este"
+                    raise ValueError(f"Não pode {action} componente. Está associado à reparação #{row['id']}.")
+
+    def prepare_code_change(self, conn, component, new_code):
+        if new_code == component["code"]:
+            return
+        self._protect_component(conn, component, renaming=True)
+        if conn.execute("SELECT 1 FROM components WHERE code=?", (new_code,)).fetchone():
+            raise ValueError("Já existe um componente com esse código.")
+        if conn.execute("SELECT 1 FROM movements WHERE code=?", (new_code,)).fetchone():
+            raise ValueError("Esse código já tem movimentos de outro componente. Escolha um código diferente.")
+        conn.execute("UPDATE movements SET code=? WHERE code=?", (new_code, component["code"]))
+
     def get_component_name_by_code(self, code: str) -> str:
         """
         Retorna o nome de um componente pelo código
@@ -841,7 +777,7 @@ class DatabaseManager(ClientOperationsMixin):
             component_id: ID do componente
             new_qty: Nova quantidade (deve ser >= 0)
         """
-        if new_qty < 0:
+        if type(new_qty) is not int or not 0 <= new_qty <= stock_form.MAX_UNITS:
             return False
         with self.get_connection() as conn:
             cursor = conn.cursor()
@@ -863,32 +799,18 @@ class DatabaseManager(ClientOperationsMixin):
         Returns:
             Nova quantidade total após adição, ou None se erro
         """
-        if quantity_to_add == 0:
-            # Se quantidade a adicionar é 0, apenas retornar quantidade atual
-            component = self.get_component_by_id(component_id)
-            return component.get("qty", 0) if component else None
-        
-        try:
-            with self.get_connection() as conn:
-                cursor = conn.cursor()
-                # Adicionar à quantidade existente
-                cursor.execute(
-                    "UPDATE components SET qty = qty + ? WHERE id = ? AND qty + ? >= 0",
-                    (quantity_to_add, component_id, quantity_to_add)
-                )
-                conn.commit()
-                
-                if cursor.rowcount > 0:
-                    # Retornar a nova quantidade
-                    cursor.execute("SELECT qty FROM components WHERE id = ?", (component_id,))
-                    row = cursor.fetchone()
-                    if row:
-                        return row["qty"] if isinstance(row, dict) else row[0]
+        if type(quantity_to_add) is not int or abs(quantity_to_add) > stock_form.MAX_UNITS:
+            raise ValueError("Indique uma quantidade inteira até 999 999 999 unidades.")
+        with self.get_connection() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT qty FROM components WHERE id=?", (component_id,)).fetchone()
+            if row is None or row["qty"] + quantity_to_add < 0:
                 return None
-        except Exception as e:
-            print(f"Erro ao adicionar stock: {str(e)}")
-            return None
-    
+            balance = stock_form.units(row["qty"] + quantity_to_add, "Quantidade final")
+            if quantity_to_add:
+                conn.execute("UPDATE components SET qty=? WHERE id=?", (balance, component_id))
+            return balance
+
     def update_component(
         self,
         component_id: int,
@@ -918,8 +840,16 @@ class DatabaseManager(ClientOperationsMixin):
             supplier: Fornecedor do componente (opcional)
             supplier_ref: Referência do fornecedor (opcional)
         """
+        if type(qty) is not int or not 0 <= qty <= stock_form.MAX_UNITS:
+            return False
         try:
             with self.get_connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                original = self.get_component_by_id(component_id)
+                if not original:
+                    conn.rollback()
+                    return False
+                self.prepare_code_change(conn, original, code)
                 cursor = conn.cursor()
                 cursor.execute(
                     """
@@ -956,19 +886,18 @@ class DatabaseManager(ClientOperationsMixin):
         except sqlite3.IntegrityError:
             return False
     
-    def delete_component(self, component_id: int) -> bool:
-        """Remove um componente"""
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM components WHERE id = ?", (component_id,))
-            conn.commit()
-            return cursor.rowcount > 0
-    
-    # ========== OPERAÇÕES COM REPARAÇÕES ==========
-    
-    # Operações de clientes vivem em database/managers/clients.py.
+    def delete_component(self, component_id: int, expected=None) -> bool:
+        """Keep linked parts available for edits, reprints and stock returns."""
+        with self.get_connection() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            component = self.get_component_by_id(component_id)
+            if component is None:
+                return False
+            if expected is not None and component != expected:
+                raise ValueError("O componente foi alterado. Volte a abrir a ficha.")
+            self._protect_component(conn, component)
+            return conn.execute("DELETE FROM components WHERE id=?", (component_id,)).rowcount == 1
 
-    
     def add_repair(self, client: str, description: str, used_parts: str, total: float, payment_status: str = "Pendente", hours_worked: float = 1.0, client_id: int = None, problem_summary: str = "", device_imei: str = "", electricity_hours: float = 0.0, package_weight: float = 0.0, transport_cost: float = 0.0, labor_type: str = "labor1", warranty_number: str = "", horas_teste: float = 0.0, preco_hora_teste: float = 0.0) -> int:
         """
         Adiciona uma nova reparação
@@ -1035,6 +964,8 @@ class DatabaseManager(ClientOperationsMixin):
         with self.get_connection() as conn:
             cursor = conn.cursor()
 
+            if not conn.in_transaction:
+                conn.execute("BEGIN IMMEDIATE")
             cursor.execute("SELECT * FROM clients WHERE phone = ?", (phone,))
             existing_client = cursor.fetchone()
             if selected_client_id is not None and (not existing_client or existing_client["id"] != selected_client_id):
@@ -1053,42 +984,19 @@ class DatabaseManager(ClientOperationsMixin):
 
             consumed_by_component = {}
             for comp_id, qty in components_to_consume or []:
-                qty = int(qty)
-                if qty <= 0:
-                    raise ValueError("Quantidade de componente invalida.")
-                consumed_by_component[int(comp_id)] = consumed_by_component.get(int(comp_id), 0) + qty
+                qty = stock_form.units(qty, "Quantidade")
+                if not qty or not str(comp_id).isdecimal():
+                    raise ValueError("Componente ou quantidade inválida.")
+                key = int(comp_id)
+                consumed_by_component[key] = consumed_by_component.get(key, 0) + qty
 
             listed = {}
-            for ref, qty in self._parse_used_parts(used_parts):
-                if not isinstance(ref, int):
-                    part = self.get_component_by_code(ref)
-                    if not part:
-                        raise ValueError(f"Componente desconhecido: {ref}")
-                    ref = part["id"]
+            for ref, qty in self._checked_stock(used_parts):
                 listed[ref] = listed.get(ref, 0) + qty
             if listed != consumed_by_component:
                 raise ValueError("Os componentes da reparação não coincidem com o movimento de stock.")
-            if not conn.in_transaction:
-                conn.execute("BEGIN IMMEDIATE")
             start_movement = conn.execute("SELECT coalesce(max(id),0) FROM movements").fetchone()[0]
-            for comp_id, qty in consumed_by_component.items():
-                cursor.execute(
-                    """
-                    UPDATE components
-                    SET qty = qty - ?
-                    WHERE id = ? AND qty >= ?
-                    """,
-                    (qty, comp_id, qty)
-                )
-                if cursor.rowcount == 0:
-                    cursor.execute("SELECT code, name, qty FROM components WHERE id = ?", (comp_id,))
-                    component = cursor.fetchone()
-                    if component:
-                        raise ValueError(
-                            f"Stock insuficiente para {component['code']} - {component['name']}. "
-                            f"Disponivel: {component['qty']}, necessario: {qty}."
-                        )
-                    raise ValueError(f"Componente ID {comp_id} nao encontrado.")
+            self._apply_stock_changes(conn, consumed_by_component)
 
             date_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
@@ -1176,67 +1084,19 @@ class DatabaseManager(ClientOperationsMixin):
                 if original is not None and current != original:
                     raise ValueError("Esta reparação foi alterada. Volte a abrir a ficha antes de guardar.")
 
-                old_components_normalized = new_components_normalized = []
+                changes = {}
                 if "used_parts" in new_data_dict:
-                    old_components_normalized = self._checked_stock(current["used_parts"], current["pricing"])
-                    new_components_normalized = self._checked_stock(new_data_dict["used_parts"])
+                    for key, qty in self._checked_stock(current["used_parts"], current["pricing"]):
+                        changes[key] = changes.get(key, 0) - qty
+                    for key, qty in self._checked_stock(new_data_dict["used_parts"]):
+                        changes[key] = changes.get(key, 0) + qty
 
-                # 4. Criar dicionários para facilitar lookup (usando IDs)
-                old_dict = {}
-                for comp_id, qty in old_components_normalized:
-                    old_dict[comp_id] = old_dict.get(comp_id, 0) + qty
-                new_dict = {}
-                for comp_id, qty in new_components_normalized:
-                    if qty <= 0:
-                        raise ValueError("Quantidade inválida.")
-                    new_dict[comp_id] = new_dict.get(comp_id, 0) + qty
-                
-                # 5. Calcular delta e validar stock
-                all_ids = set(old_dict.keys()) | set(new_dict.keys())
-                components_by_id = {}
-                
-                for comp_id in all_ids:
-                    old_qty = old_dict.get(comp_id, 0)
-                    new_qty = new_dict.get(comp_id, 0)
-                    qty_needed = new_qty - old_qty
-                    
-                    # Se precisa de mais stock
-                    cursor.execute("SELECT id, name, qty FROM components WHERE id = ?", (comp_id,))
-                    component = cursor.fetchone()
-                    if not component:
-                        if new_qty > 0:
-                            raise ValueError(f"Componente ID {comp_id} nao encontrado na base de dados")
-                        continue
-
-                    components_by_id[comp_id] = component
-                    if qty_needed > component["qty"]:
-                        raise ValueError(
-                            f"Stock insuficiente para {component['name']}. "
-                            f"Disponível {component['qty']} un. · necessário {qty_needed} un."
-                        )
-
-                # 6. Se validação passou, atualizar stock
-                for comp_id in all_ids:
-                    old_qty = old_dict.get(comp_id, 0)
-                    new_qty = new_dict.get(comp_id, 0)
-                    qty_needed = new_qty - old_qty
-                    
-                    # Se não há mudança, pular
-                    if qty_needed == 0:
-                        continue
-                    
-                    if comp_id not in components_by_id:
-                        continue
-
-                    cursor.execute(
-                        "UPDATE components SET qty = qty - ? WHERE id = ?",
-                        (qty_needed, comp_id)
+                if changes:
+                    last = conn.execute("SELECT coalesce(max(id), 0) FROM movements").fetchone()[0]
+                    self._apply_stock_changes(conn, changes)
+                    conn.execute(
+                        "UPDATE movements SET reason=? WHERE id>?", (f"Edição da reparação #{repair_id}", last)
                     )
-                    if cursor.rowcount == 0:
-                        raise ValueError(f"Componente ID {comp_id} nao encontrado na base de dados")
-                
-                    conn.execute("UPDATE movements SET reason=? WHERE id=(SELECT max(id) FROM movements)",
-                                 (f"Edição da reparação #{repair_id}",))
 
                 # 6. Atualizar reparação
                 set_clauses = []
@@ -1289,7 +1149,7 @@ class DatabaseManager(ClientOperationsMixin):
         parts = self.repair_parts(remaining)
         stock = []
         for index, (ref, qty, component) in enumerate(parts):
-            if not component or qty <= 0:
+            if not component or not 0 < qty <= stock_form.MAX_UNITS:
                 raise ValueError(error)
             pattern = rf"{ref}\s*:\s*{qty}" if isinstance(ref, int) else rf"{re.escape(ref)}\s*\({qty}x?\)"
             separator = r"\s*,\s*" if index + 1 < len(parts) else r"\s*$"
@@ -1311,6 +1171,27 @@ class DatabaseManager(ClientOperationsMixin):
                 raise ValueError(error)
         return stock
 
+    @staticmethod
+    def _apply_stock_changes(conn, changes):
+        """Apply signed consumption inside a transaction. Negative amounts return stock."""
+        for key, amount in changes.items():
+            if not amount:
+                continue
+            saved = conn.execute(
+                "UPDATE components SET qty=qty-? WHERE id=? AND qty-? BETWEEN 0 AND ?",
+                (amount, key, amount, stock_form.MAX_UNITS),
+            )
+            if not saved.rowcount:
+                row = conn.execute("SELECT code,name,qty FROM components WHERE id=?", (key,)).fetchone()
+                if row is None:
+                    raise ValueError(f"O componente #{key} já não existe.")
+                if amount > row["qty"]:
+                    raise ValueError(
+                        f"Stock insuficiente para {row['code']} · {row['name']}. "
+                        f"Disponível {row['qty']} un. · necessário {amount} un."
+                    )
+                raise ValueError(f"Quantidade final de {row['code']} superior a 999 999 999 unidades.")
+
     def delete_repair(self, repair_id: int, expected=None) -> bool:
         """Restore all stock and delete the job in a single transaction."""
         with self.get_connection() as conn, conn:
@@ -1319,13 +1200,16 @@ class DatabaseManager(ClientOperationsMixin):
             if row is None:
                 return False
             if expected is not None and any(
-                row[key] != expected[key] for key in ("client_id", "payment_status", "paid_at", "total", "used_parts")
+                row[key] != expected[key] for key in row.keys() if key in expected
             ):
                 raise ValueError("A reparação foi alterada. Volte a abrir a ficha.")
             stock = self._checked_stock(row["used_parts"], row["pricing"])
             if stock:
                 last = conn.execute("SELECT coalesce(max(id), 0) FROM movements").fetchone()[0]
-                conn.executemany("UPDATE components SET qty=qty+? WHERE id=?", [(n, cid) for cid, n in stock])
+                changes = {}
+                for key, qty in stock:
+                    changes[key] = changes.get(key, 0) - qty
+                self._apply_stock_changes(conn, changes)
                 conn.execute("UPDATE movements SET reason=? WHERE id>?", (f"Reposição da reparação #{repair_id}", last))
             conn.execute("DELETE FROM repairs WHERE id=?", (repair_id,))
             return True

@@ -221,7 +221,7 @@ def components(conn):
             data["price"] = stock_form.sale_price(data["preco_compra"], margin[0] if margin else 30)
         label = f"{code} · {data['name']}"
         if not current:
-            label += f" · {data.get('qty', 0)} un. · {data['price']:.2f} €"
+            label += f" · {data.get('qty', 0)} un. · {pricing.unit_amount(data['price']).replace('.', ',')} €"
         plan.add(line, label, data, current)
 
     return check

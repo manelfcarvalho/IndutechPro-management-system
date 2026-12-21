@@ -81,8 +81,7 @@ def read(db, q, *, suggestions=False):
     where, args, words = [], [], []
     for word in q.term.split()[:12]:
         key = word.lstrip("#")
-        literal_code = q.section == "stock" and word == q.term.strip()
-        if not literal_code and word.startswith("#") and key.isdecimal():
+        if q.section != "stock" and word.startswith("#") and key.isdecimal():
             where.append("r.id=?")
             args.append(key)
         else:
@@ -120,16 +119,19 @@ def read(db, q, *, suggestions=False):
             def rank(code, name):
                 if code == q.term.strip():
                     return 0
+                exact_name = name == q.term.strip()
                 code, name = normalize(code), normalize(name)
                 if code == term:
                     return 1
-                if name == term:
+                if exact_name:
                     return 2
-                if compact in (stock_key(code), stock_key(name)):
+                if name == term:
                     return 3
-                if code.startswith(term) or name.startswith(term):
+                if compact in (stock_key(code), stock_key(name)):
                     return 4
-                return 5
+                if code.startswith(term) or name.startswith(term):
+                    return 5
+                return 6
 
             conn.create_function("stock_rank", 2, rank)
             if order == default:

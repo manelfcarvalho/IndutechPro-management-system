@@ -105,6 +105,8 @@ class ExcelTests(unittest.TestCase):
         self.assertEqual((client["name"], client["nif"], client["address"]), ("Depois", "100200300", "Norte"))
 
     def test_stock_preview_backup_and_blank_preservation(self):
+        with self.db.get_connection() as conn, conn:
+            conn.execute("ALTER TABLE components ADD COLUMN minimum INTEGER DEFAULT 5")
         self.db.add_component("004", "Relé", 15, 7, preco_compra=10, supplier="A")
         self.db.set_setting("default_margin", "50")
         self.write(
@@ -145,6 +147,7 @@ class ExcelTests(unittest.TestCase):
         self.db.add_component("A", "Relé", 2, 4)
         self.db.add_component("B", "Fusível", 3, 5)
         with self.db.get_connection() as conn, conn:
+            conn.execute("ALTER TABLE components ADD COLUMN minimum INTEGER DEFAULT 5")
             conn.execute("UPDATE components SET minimum=17 WHERE code='A'")
         self.db.export_master_database(self.path)
         with closing(load_workbook(self.path)) as book:
@@ -274,7 +277,7 @@ class ExcelTests(unittest.TestCase):
         seed(self.db)
         with self.db.get_connection() as conn, conn:
             conn.execute("UPDATE repairs SET invoice_ref='FT/001' WHERE id=1")
-            conn.execute("UPDATE components SET location='A1',minimum=11,price=50 WHERE id=1")
+            conn.execute("UPDATE components SET location='A1',price=50 WHERE id=1")
         self.db.export_master_database(self.path)
         dst = self.make_db("new")
         with dst.get_connection() as conn, conn:

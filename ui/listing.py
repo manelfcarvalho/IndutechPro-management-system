@@ -395,7 +395,7 @@ class Listing(c.CTkFrame):
         else:
             info("Referência", row["code"])
             info("Quantidade", f"{row['qty']} un.")
-            info("Compra / venda", k.money(row.get("preco_compra")) + "   /   " + k.money(row["price"]))
+            info("Compra / venda", k.unit_price(row.get("preco_compra")) + "   /   " + k.unit_price(row["price"]))
             info("Fornecedor", row.get("supplier"))
             info("Local", row.get("location"))
             action(0, "Editar componente e PDF", lambda: self.edit_component(row["id"]))

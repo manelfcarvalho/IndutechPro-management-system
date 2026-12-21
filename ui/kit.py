@@ -6,6 +6,7 @@ from functools import lru_cache
 import customtkinter as c
 from PIL import Image, ImageDraw
 
+from database.pricing import unit_amount
 from ui.interaction import pointer
 
 BG = "#14161A"
@@ -32,6 +33,11 @@ MOD = "Command" if sys.platform == "darwin" else "Control"
 
 def money(value):
     return f"{float(value or 0):,.2f} €".replace(",", " ").replace(".", ",")
+
+
+def unit_price(value):
+    whole, digits = unit_amount(value).split(".")
+    return f"{int(whole):,}".replace(",", " ") + "," + digits + " €"
 
 
 def font(size=13, bold=False):

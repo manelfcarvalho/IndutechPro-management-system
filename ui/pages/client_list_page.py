@@ -62,8 +62,7 @@ class ClientListPage(Listing):
         if client:
             name_entry.insert(0, client.get("name", ""))
 
-        phone_label = ctk.CTkLabel(main_frame, text="Telemóvel *", font=ctk.CTkFont(size=14))
-        phone_label.configure(text="Telemovel *", font=ctk.CTkFont(size=12, weight="bold"), text_color="#b8b8b8")
+        phone_label = ctk.CTkLabel(main_frame, text="Telemóvel *", font=ctk.CTkFont(size=12, weight="bold"), text_color="#b8b8b8")
         phone_label.pack(anchor="w", padx=18, pady=(0, 5))
         phone_entry = ctk.CTkEntry(main_frame, font=ctk.CTkFont(size=14), height=34)
         phone_entry.pack(fill="x", padx=18, pady=(0, 12))
@@ -104,7 +103,7 @@ class ClientListPage(Listing):
                 return
 
             def db_operation():
-                return self._save_client_record(client_id, name, phone, nif, address)
+                return self._save_client_record(client_id, name, phone, nif, address, expected=client)
 
             def callback(client_id, error):
                 if error:
@@ -143,10 +142,12 @@ class ClientListPage(Listing):
         y = (dialog.winfo_screenheight() // 2) - (dialog.winfo_height() // 2)
         dialog.geometry(f"+{x}+{y}")
 
-    def _save_client_record(self, client_id: Optional[int], name: str, phone: str, nif: str, address: str) -> int:
+    def _save_client_record(
+        self, client_id: Optional[int], name: str, phone: str, nif: str, address: str, *, expected=None
+    ) -> int:
         """Cria ou atualiza cliente mantendo a edicao presa ao ID original."""
         if client_id:
-            return self.app.db_manager.update_client(client_id, name, phone, nif, address)
+            return self.app.db_manager.update_client(client_id, name, phone, nif, address, expected=expected)
         return self.app.db_manager.add_client(name, phone, nif, address)
 
     def delete_client(self, client: dict):
@@ -161,12 +162,12 @@ class ClientListPage(Listing):
             return
 
         def db_operation():
-            return self.app.db_manager.delete_client(client.get("id"))
+            return self.app.db_manager.delete_client(client.get("id"), expected=client)
 
         def callback(success, error):
             if error:
                 if isinstance(error, ValueError):
-                    messagebox.showwarning("Cliente com historico", str(error))
+                    messagebox.showwarning("Não foi possível eliminar o cliente", str(error))
                 else:
                     messagebox.showerror("Erro", f"Erro ao apagar cliente: {str(error)}")
                 return

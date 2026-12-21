@@ -9,6 +9,9 @@ from uuid import uuid4
 from database.pricing import money, quantity
 
 
+MAX_UNITS = 999_999_999
+
+
 def datasheet_path(db, stored):
     """Relative paths in Windows installations use backslashes even on a copied drive."""
     path = Path(stored)
@@ -36,7 +39,7 @@ def values(fields, original=None):
         raise ValueError("Preencha o código e o nome do componente.")
     data["qty"] = units(fields["qty"], "Stock")
     data["preco_compra"] = quantity(fields["preco_compra"], "Compra")
-    data["price"] = money(quantity(fields["price"], "Venda"))
+    data["price"] = quantity(fields["price"], "Venda")
     if original:
         for key in ("price", "preco_compra"):
             if quantity(fields[key], key) == (original[key] or 0):
@@ -66,6 +69,7 @@ def save(db, fields, original=None, pdf=None):
                 key = original["id"]
                 if db.get_component_by_id(key) != original:
                     raise ValueError("O componente ou o stock mudou entretanto. Reabra a ficha para confirmar os valores.")
+                db.prepare_code_change(conn, original, data["code"])
                 columns = ", ".join(f"{key}=?" for key in data)
                 conn.execute(f"UPDATE components SET {columns} WHERE id=?", (*data.values(), key))
             else:

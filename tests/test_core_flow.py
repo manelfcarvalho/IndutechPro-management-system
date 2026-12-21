@@ -118,6 +118,24 @@ class CoreFlow(unittest.TestCase):
             self.db.delete_repair(self.rid, expected=self.selected)
         self.assertEqual(self.db.get_repair_by_id(self.rid)["payment_status"], "Pendente")
 
+    def test_changed_invoice_blocks_stale_deletion(self):
+        from database.equipment import save_details
+
+        save_details(self.db, self.selected, "", None, None, "FT/001")
+        with self.assertRaisesRegex(ValueError, "alterada"):
+            self.db.delete_repair(self.rid, expected=self.selected)
+        self.assertEqual(self.db.get_repair_by_id(self.rid)["invoice_ref"], "FT/001")
+        self.assertEqual(self.db.get_component_by_id(1)["qty"], 9)
+
+    def test_stock_return_cannot_overflow_the_inventory(self):
+        self.db.update_component_qty(1, 999_999_999)
+        with self.assertRaisesRegex(ValueError, "Quantidade final"):
+            self.db.delete_repair(self.rid)
+        with self.assertRaisesRegex(ValueError, "Quantidade final"):
+            self.db.update_repair_data(self.rid, {"used_parts": "Nenhum"})
+        self.assertEqual(self.db.get_component_by_id(1)["qty"], 999_999_999)
+        self.assertEqual(self.db.get_repair_by_id(self.rid), self.selected)
+
     def test_inconsistent_quantity_blocks_edit_and_delete(self):
         with self.db.get_connection() as conn, conn:
             conn.execute("UPDATE repairs SET used_parts='1:8'")

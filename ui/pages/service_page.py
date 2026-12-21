@@ -381,7 +381,7 @@ class ServicePage(ServiceDialogs, ctk.CTkFrame):
             for item in data[0]:
                 if stock:
                     self.components_cache[item["id"]] = item
-                    title = f"{item['code']}  ·  {item['name']}  ·  {item['qty']} un.  ·  {k.money(item['price'])}"
+                    title = f"{item['code']}  ·  {item['name']}  ·  {item['qty']} un.  ·  {k.unit_price(item['price'])}"
                     fn = lambda p=item: self.adjust(p, 1)
                 else:
                     title = f"{item['name']}    {item['phone']}"

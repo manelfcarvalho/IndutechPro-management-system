@@ -85,6 +85,15 @@ class OfficeTests(unittest.TestCase):
         self.db.add_component("#1", "Referência", 1, 0)
         self.assertEqual([r["code"] for r in self.db.search_stock_smart("#1")], ["#1", "DEMO-01"])
 
+    def test_exact_spelling_wins_and_embedded_hash_is_literal(self):
+        self.db.add_component("R1", "Rele 24 V", 1, 1)
+        self.db.add_component("R2", "Relé 24 V", 1, 1)
+        self.db.add_component("R3", "Suporte #123", 1, 1)
+        for text, expected in (("Rele 24 V", "R1"), ("Relé 24 V", "R2"), ("Suporte #123", "R3")):
+            with self.subTest(text=text):
+                self.assertEqual(self.db.search_stock_smart(text, limit=1)[0]["code"], expected)
+                self.assertEqual(read(self.db, Query("stock", text, size=1))[0][0]["code"], expected)
+
     def test_stock_families_are_nonempty_and_unique(self):
         from database.office import component_families
 

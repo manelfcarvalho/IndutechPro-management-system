@@ -264,7 +264,8 @@ class Grid(c.CTkFrame):
                 elif key in ("date", "paid_at"):
                     self.text(canvas, x, y, "/".join(value[:10].split("-")[::-1]) if value else "—", w - 4, k.MUTED)
                 elif key in ("total", "price"):
-                    self.text(canvas, x, y, k.money(value), w - 2, k.INK, 1)
+                    amount = k.unit_price(value) if key == "price" else k.money(value)
+                    self.text(canvas, x, y, amount, w - 2, k.INK, 1)
                 elif key == "id":
                     self.text(canvas, x, y, "#" + str(value), w - 4, k.MUTED, 1)
                 elif key in ("client", "name", "problem_summary"):
