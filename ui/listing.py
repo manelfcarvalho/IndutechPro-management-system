@@ -25,7 +25,6 @@ class Listing(c.CTkFrame):
         self.start = self.end = ""
         self.pending = None
         self.mode = self.payment = None
-        self.low = c.IntVar()
         section = self.section
         title, subtitle = {
             "clients": ("Reparações", "Histórico, prazos e pagamentos"),
@@ -53,7 +52,7 @@ class Listing(c.CTkFrame):
         filters.pack(fill="x", padx=14, pady=14)
         hint = {
             "clients": "Cliente, equipamento, série ou #reparação",
-            "stock": "Código, componente ou fornecedor",
+            "stock": "Código, componente, família ou fornecedor",
             "client_list": "Nome, telefone ou NIF",
         }[section]
         self.search_entry = k.field(filters, hint, width=180)
@@ -74,7 +73,7 @@ class Listing(c.CTkFrame):
             )
             self.period.pack(side="left")
         elif section == "stock":
-            self.mode = k.menu(filters, ["Todo o stock", "A encomendar", "Esgotado"], self.filtered, 155)
+            self.mode = k.menu(filters, ["Todo o stock", "Esgotado"], self.filtered, 155)
             self.mode.pack(side="left", padx=(8, 0))
             tools = k.frame(panel)
             tools.pack(fill="x", padx=14, pady=(0, 10))
@@ -84,6 +83,7 @@ class Listing(c.CTkFrame):
                 ("Importar Excel", self.import_from_excel),
             ]:
                 k.button(tools, title, fn).pack(side="left", padx=(0, 6))
+            self.all_stock = k.button(tools, "Pesquisar em todo o stock", self.search_all_stock, "quiet")
         footer = k.frame(panel)
         footer.pack(side="bottom", fill="x", padx=14, pady=10)
         k.button(footer, "Colunas", self.column_menu, "quiet", "settings").pack(side="left", padx=(0, 8))
@@ -137,8 +137,6 @@ class Listing(c.CTkFrame):
     def save_view(self):
         grid = self.grid_view
         data = dict(hidden=sorted(grid.hidden), order=grid.order, desc=grid.desc)
-        if self.mode:
-            data["mode"] = self.mode.get()
         if self.payment:
             data.update(payment=self.payment.get(), period=self.period.get(), start=self.start, end=self.end)
         value = json.dumps(data)
@@ -156,9 +154,8 @@ class Listing(c.CTkFrame):
             if data.get("order") in keys - grid.hidden:
                 grid.order = data["order"]
                 grid.desc = bool(data.get("desc"))
-            for key, widget in (("mode", self.mode), ("payment", self.payment)):
-                if widget and data.get(key) in widget.cget("values"):
-                    widget.set(data[key])
+            if self.payment and data.get("payment") in self.payment.cget("values"):
+                self.payment.set(data["payment"])
             if self.payment:
                 period = data.get("period", "Todas as datas")
                 if period in self.period.cget("values")[:-1]:
@@ -187,6 +184,10 @@ class Listing(c.CTkFrame):
     def filtered(self, *args):
         self.offset = 0
         self.refresh_data()
+
+    def search_all_stock(self):
+        self.mode.set("Todo o stock")
+        self.filtered()
 
     def reset(self, mode="", payment="", term=""):
         self.search_entry.delete(0, "end")
@@ -263,7 +264,6 @@ class Listing(c.CTkFrame):
         if self.payment and self.period.get() in self.period.cget("values")[:-1]:
             self.apply_period(self.period.get())
         mode = self.mode.get() if self.mode else ""
-        self.low.set(int(mode in ("A encomendar", "Esgotado")))
         q = Query(
             self.section,
             self.search_entry.get().strip(),
@@ -276,6 +276,11 @@ class Listing(c.CTkFrame):
             self.offset,
             self.size,
         )
+        if self.mode:
+            if q.term and q.mode:
+                self.all_stock.pack(side="right")
+            else:
+                self.all_stock.pack_forget()
         self.save_view()
         self.previous.configure(state="disabled")
         self.next.configure(state="disabled")
@@ -389,8 +394,8 @@ class Listing(c.CTkFrame):
             action(6, "Eliminar reparação", lambda: self.safe_delete(row), "danger")
         else:
             info("Referência", row["code"])
-            info("Existências", f"{row['qty']} unidades   ·   Mínimo {row['minimum']}")
-            info("Compra / venda", k.money(row.get("preco_compra")) + "   /   " + k.money(row["price"]))
+            info("Quantidade", f"{row['qty']} un.")
+            info("Compra / venda", k.unit_price(row.get("preco_compra")) + "   /   " + k.unit_price(row["price"]))
             info("Fornecedor", row.get("supplier"))
             info("Local", row.get("location"))
             action(0, "Editar componente e PDF", lambda: self.edit_component(row["id"]))

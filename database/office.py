@@ -2,6 +2,7 @@
 
 from array import array
 from functools import lru_cache
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -18,6 +19,26 @@ def normalize(value):
     if text.isascii():
         return text
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+_SEPARATORS = re.compile(r"(?<=\w)[\s_‐‑–—-]+(?=\w)")
+_DECIMAL_COMMA = re.compile(r"(?<=\d),(?=\d)")
+
+
+def stock_key(text):
+    """Match common ways of writing part numbers without dropping decimal points or polarity."""
+    return _SEPARATORS.sub("", _DECIMAL_COMMA.sub(".", text))
+
+
+def component_families(db):
+    with db.get_connection() as conn:
+        rows = conn.execute("SELECT DISTINCT trim(family) FROM components WHERE trim(family) <> ''")
+        names = {row[0].strip() for row in rows if row[0].strip()}
+    # Preserve the spelling used in the catalogue, including accents.
+    unique = {}
+    for name in sorted(names):
+        unique.setdefault(normalize(name), name)
+    return sorted(unique.items())
 
 
 @dataclass(frozen=True)
@@ -48,7 +69,7 @@ SOURCES = {
         "r.*",
         "r.code r.name r.family r.supplier r.supplier_ref r.location",
         "r.name COLLATE NOCASE,r.id",
-        "name code qty price supplier supplier_ref location preco_compra minimum",
+        "name code qty price supplier supplier_ref location preco_compra",
     ),
     "client_list": ("clients r", "r.*", "r.name r.phone r.nif r.address", "r.id DESC", "name phone nif id address"),
 }
@@ -60,15 +81,20 @@ def read(db, q, *, suggestions=False):
     where, args, words = [], [], []
     for word in q.term.split()[:12]:
         key = word.lstrip("#")
-        if word.startswith("#") and key.isdecimal():
+        if q.section != "stock" and word.startswith("#") and key.isdecimal():
             where.append("r.id=?")
             args.append(key)
         else:
             words.append(normalize(word))
     if words:
-        where.append("matches(" + ",".join(fields.split()) + ")")
-    if q.section == "stock" and q.mode:
-        where.append("r.qty=0" if q.mode == "Esgotado" else "r.qty < r.minimum")
+        match = "matches(" + ",".join(fields.split()) + ")"
+        if q.section == "stock" and len(words) == 1 and words[0].startswith("#") and words[0][1:].isdecimal():
+            # A printed reference can itself be "#123". Keep the ID shortcut as well.
+            match = f"({match} OR r.id=?)"
+            args.append(words[0][1:])
+        where.append(match)
+    if q.section == "stock" and q.mode == "Esgotado":
+        where.append("r.qty=0")
     if q.section == "clients":
         if q.payment:
             where.append("r.payment_status=?")
@@ -83,24 +109,55 @@ def read(db, q, *, suggestions=False):
     order = default
     if q.order in sorts.split():
         order = f"r.{q.order} COLLATE NOCASE {'DESC' if q.desc else 'ASC'},r.id DESC"
-    elif q.section == "stock" and q.order == "needed":
-        order = f"max(0,r.minimum-r.qty) {'DESC' if q.desc else 'ASC'},r.id DESC"
+    stock_search = q.section == "stock" and bool(words)
     with db.get_connection() as conn:
+        if stock_search:
+            term = normalize(q.term.strip())
+            compact = stock_key(term)
+            tokens = [stock_key(word) for word in words]
+
+            def rank(code, name):
+                if code == q.term.strip():
+                    return 0
+                exact_name = name == q.term.strip()
+                code, name = normalize(code), normalize(name)
+                if code == term:
+                    return 1
+                if exact_name:
+                    return 2
+                if name == term:
+                    return 3
+                if compact in (stock_key(code), stock_key(name)):
+                    return 4
+                if code.startswith(term) or name.startswith(term):
+                    return 5
+                return 6
+
+            conn.create_function("stock_rank", 2, rank)
+            if order == default:
+                order = "stock_rank(r.code,r.name)," + order
         if words:
             # Cache repeated names and descriptions for this scan only.
             folded = lru_cache(maxsize=2048)(normalize)
 
             def matches(*values):
-                text = " ".join(
+                text = ("\0" if stock_search else " ").join(
                     folded(v) if isinstance(v, str) and len(v) <= 160 else normalize(v) for v in values if v is not None
                 )
-                return all(word in text for word in words)
+                if all(word in text for word in words):
+                    return True
+                if not stock_search:
+                    return False
+                # Keep field boundaries so a code and a name cannot form a spurious part number.
+                flat = stock_key(text)
+                return all(token in flat for token in tokens)
 
             conn.create_function("matches", -1, matches)
         try:
             if suggestions:
                 rows = conn.execute(
-                    f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ?", (*args, q.size)
+                    f"SELECT {columns} FROM {source}{condition} ORDER BY {order} LIMIT ? OFFSET ?",
+                    (*args, q.size, max(0, q.offset)),
                 ).fetchall()
                 return [display_row(row) for row in rows], len(rows), 0
             if words:
@@ -126,6 +183,8 @@ def read(db, q, *, suggestions=False):
         finally:
             if words:
                 conn.create_function("matches", -1, None)
+            if stock_search:
+                conn.create_function("stock_rank", 2, None)
 
 
 def overview(db, days):
@@ -134,7 +193,7 @@ def overview(db, days):
     with db.get_connection() as conn:
         repairs = conn.execute("SELECT count(*) FROM repairs").fetchone()[0]
         customers = conn.execute("SELECT count(*) FROM clients").fetchone()[0]
-        low = conn.execute("SELECT count(*) FROM components WHERE qty<minimum").fetchone()[0]
+        components = conn.execute("SELECT count(*) FROM components").fetchone()[0]
         unpaid = conn.execute("SELECT coalesce(sum(total),0) FROM repairs WHERE payment_status='Pendente'").fetchone()[
             0
         ]
@@ -156,7 +215,7 @@ def overview(db, days):
     return dict(
         repairs=repairs,
         customers=customers,
-        low=low,
+        components=components,
         unpaid=unpaid,
         series=series,
         recent=recent,

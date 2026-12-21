@@ -1,5 +1,6 @@
 """Validate the entire workbook selection before applying a single batch."""
 
+import math
 import re
 import unicodedata
 from collections import defaultdict
@@ -17,7 +18,15 @@ from database.excel_export import CLIENTS, REPAIRS, STOCK
 SHEETS = {"clients": ("Clientes", CLIENTS), "components": ("Stock", STOCK), "repairs": ("Reparacoes", REPAIRS)}
 ALIASES = {
     "clients": {"telefone": "phone"},
-    "components": {"nome": "name", "custo": "preco_compra", "supplier ref": "supplier_ref", "minimo": "minimum"},
+    "components": {
+        "nome": "name",
+        "custo": "preco_compra",
+        "supplier ref": "supplier_ref",
+        "stock": "qty",
+        "qtd": "qty",
+        "preco de compra": "preco_compra",
+        "preco de venda": "price",
+    },
 }
 IDENTIFIERS = {"phone", "nif", "code", "supplier_ref", "device_imei", "warranty_number", "invoice_ref"}
 
@@ -94,6 +103,17 @@ def units(text, label):
     return stock_form.units(re.sub(r"[.,]0+$", "", text), label)
 
 
+def same_value(left, right):
+    """Excel stores 15 significant digits. Ignore only serialization noise, including saved part prices."""
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(same_value(left[k], right[k]) for k in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(same_value(a, b) for a, b in zip(left, right))
+    if isinstance(left, (float, int)) and isinstance(right, (float, int)):
+        return math.isclose(left, right, rel_tol=5e-15, abs_tol=0)
+    return left == right
+
+
 class Duplicate(ValueError):
     pass
 
@@ -118,7 +138,7 @@ class Plan:
             self.inserts.append(values)
             self.changes.append(f"Linha {line} · Novo · {label}")
             return
-        delta = {key: value for key, value in values.items() if previous[key] != value}
+        delta = {key: value for key, value in values.items() if not same_value(previous[key], value)}
         if not delta:
             self.unchanged += 1
             return
@@ -183,23 +203,25 @@ def components(conn):
     def check(plan, line, data):
         data.pop("id", None)
         code = data.get("code")
-        if not code or not data.get("name"):
-            raise ValueError("Indique o código e a designação.")
         unique(seen, "Código", code, line)
         current = items.get(code)
-        for key in ("qty", "minimum"):
+        issues = [f"Falta {STOCK[key]}." for key in ("code", "name") if not data.get(key)]
+        if not current and "price" not in data and "preco_compra" not in data:
+            issues.append("Indique Preço Venda ou Preço Compra para o novo componente.")
+        for key in ("qty", "price", "preco_compra"):
             if key in data:
-                data[key] = units(data[key], STOCK[key])
-        for key in ("price", "preco_compra"):
-            if key in data:
-                data[key] = number(data[key], STOCK[key])
+                parse = units if key == "qty" else number
+                try:
+                    data[key] = parse(data[key], STOCK[key])
+                except ValueError as exc:
+                    issues.append(str(exc))
+        if issues:
+            raise ValueError(" ".join(issues))
         if not current and "price" not in data:
-            if "preco_compra" not in data:
-                raise ValueError("Indique o preço de venda ou de compra do novo componente.")
             data["price"] = stock_form.sale_price(data["preco_compra"], margin[0] if margin else 30)
         label = f"{code} · {data['name']}"
         if not current:
-            label += f" · {data.get('qty', 0)} un. · {data['price']:.2f} €"
+            label += f" · {data.get('qty', 0)} un. · {pricing.unit_amount(data['price']).replace('.', ',')} €"
         plan.add(line, label, data, current)
 
     return check

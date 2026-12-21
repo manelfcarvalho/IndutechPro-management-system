@@ -143,7 +143,7 @@ class Workshop(unittest.TestCase):
         self.assertEqual(self.db.search_repairs("Cliente", limit=1, offset=1)[0]["id"], 1)
         self.db.update_repair_payment_status(1, "Pago")
         self.assertTrue(self.db.get_repair_by_id(1)["paid_at"])
-        self.assertEqual(self.db.search_stock_smart("", low=True), [])
+        self.assertEqual(self.db.search_stock_smart("")[0]["qty"], 8)
         with self.db.get_connection() as conn:
             self.assertEqual(conn.execute("SELECT sum(delta) FROM movements").fetchone()[0], 8)
 

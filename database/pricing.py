@@ -11,6 +11,15 @@ def money(value):
     return float(amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
+def unit_amount(value):
+    """Keep sub-cent prices visible. Only extended line amounts are rounded to cents."""
+    amount = Decimal(format(float(value or 0), ".15g"))
+    if not amount.is_finite():
+        raise ValueError("Preço inválido")
+    whole, _, digits = format(amount, "f").partition(".")
+    return whole + "." + digits.rstrip("0").ljust(2, "0")
+
+
 def line(quantity, price):
     return money(Decimal(str(quantity)) * Decimal(str(price)))
 
@@ -68,8 +77,7 @@ def freeze(db, conn, repair_id, expected_vat=None):
     """Guardar a composição do orçamento na mesma transação que a reparação."""
     row = dict(conn.execute("SELECT * FROM repairs WHERE id=?", (repair_id,)).fetchone())
     parts = []
-    for ref, qty in db._parse_used_parts(row["used_parts"] or ""):
-        part = db.get_component_by_id(ref) if isinstance(ref, int) else db.get_component_by_code(ref)
+    for ref, qty, part in db.repair_parts(row["used_parts"]):
         if not part:
             raise ValueError(f"Componente desconhecido: {ref}")
         parts.append(

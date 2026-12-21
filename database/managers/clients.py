@@ -47,24 +47,30 @@ class ClientOperationsMixin:
             conn.commit()
             return client_id
 
-    def update_client(self, client_id: int, name: str, phone: str, nif: str = "", address: str = "") -> int:
-        """
-        Update an existing client by ID.
+    @staticmethod
+    def _check_client(conn, client_id, expected):
+        if expected is None:
+            return
+        current = conn.execute("SELECT name,phone,nif,address FROM clients WHERE id=?", (client_id,)).fetchone()
+        if current is None or any(current[key] != expected.get(key) for key in current.keys()):
+            raise ValueError("A ficha do cliente mudou ou foi eliminada. Volte a abrir a lista de clientes.")
 
-        Using the ID avoids creating a duplicate when the phone number changes.
-        """
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                UPDATE clients
-                SET name = ?, phone = ?, nif = ?, address = ?
-                WHERE id = ?
-                """,
+    def update_client(
+        self, client_id: int, name: str, phone: str, nif: str = "", address: str = "", *, expected=None
+    ) -> int:
+        """Check the editor snapshot and save under the same write lock."""
+        with self.get_connection() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._check_client(conn, client_id, expected)
+            if conn.execute("SELECT 1 FROM clients WHERE phone=? AND id<>?", (phone, client_id)).fetchone():
+                raise ValueError("Já existe outro cliente com este telefone.")
+            cursor = conn.execute(
+                "UPDATE clients SET name=?, phone=?, nif=?, address=? WHERE id=?",
                 (name, phone, nif, address, client_id),
             )
-            conn.commit()
-            return client_id if cursor.rowcount > 0 else 0
+            if not cursor.rowcount:
+                raise ValueError("Este cliente já não existe. Volte a abrir a lista de clientes.")
+            return client_id
 
     def get_client_repair_count(self, client_id: int) -> int:
         """Count repairs associated with a client."""
@@ -74,24 +80,14 @@ class ClientOperationsMixin:
             row = cursor.fetchone()
             return int(row[0]) if row else 0
 
-    def delete_client(self, client_id: int) -> bool:
-        """
-        Delete a client only if it has no associated repairs.
-
-        Blocking deletion preserves fiscal/contact links in the repair history.
-        """
-        repair_count = self.get_client_repair_count(client_id)
-        if repair_count > 0:
-            raise ValueError(
-                f"Este cliente tem {repair_count} reparacao(oes) associada(s). "
-                "Nao pode ser apagado sem preservar o historico."
-            )
-
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("DELETE FROM clients WHERE id = ?", (client_id,))
-            conn.commit()
-            return cursor.rowcount > 0
+    def delete_client(self, client_id: int, *, expected=None) -> bool:
+        """Keep customer links intact even if a repair was added while confirming."""
+        with self.get_connection() as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            self._check_client(conn, client_id, expected)
+            if conn.execute("SELECT 1 FROM repairs WHERE client_id=? LIMIT 1", (client_id,)).fetchone():
+                raise ValueError("Não pode eliminar um cliente com reparações associadas.")
+            return conn.execute("DELETE FROM clients WHERE id=?", (client_id,)).rowcount == 1
 
     def search_client(self, query: str) -> List[Dict]:
         """Search clients by name or phone."""

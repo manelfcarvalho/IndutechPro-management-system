@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,7 +18,6 @@ class EditorTests(unittest.TestCase):
             code="0001",
             name="Relé",
             qty="6",
-            minimum="4",
             preco_compra="7,50",
             price="12,50",
             supplier="Fornecedor",
@@ -36,6 +36,75 @@ class EditorTests(unittest.TestCase):
     def tearDown(self):
         self.db.close_connection()
         DatabaseManager._instance = None
+
+    def test_delete_protects_linked_parts_and_stale_confirmations(self):
+        with self.assertRaisesRegex(ValueError, "reparação #"):
+            self.db.delete_component(self.key, expected=self.part)
+        self.assertTrue(self.db.delete_repair(self.job))
+        with self.assertRaisesRegex(ValueError, "alterado"):
+            self.db.delete_component(self.key, expected=self.part)
+        restored = self.db.get_component_by_id(self.key)
+        self.assertEqual(restored["qty"], 6)
+        self.assertTrue(self.db.delete_component(self.key, expected=restored))
+
+    def test_legacy_repair_locks_its_code_until_stock_is_restored(self):
+        with self.db.get_connection() as conn, conn:
+            conn.execute("UPDATE repairs SET used_parts='0001 (2x)', pricing=NULL")
+        with self.assertRaisesRegex(ValueError, "reparação #"):
+            stock_form.save(self.db, dict(self.fields, code="NOVO"), self.part)
+        with self.assertRaisesRegex(ValueError, "reparação #"):
+            self.db.update_component(self.key, "NOVO", "Relé", 10, 4)
+        with self.assertRaisesRegex(ValueError, "reparação #"):
+            self.db.delete_component(self.key)
+        self.assertTrue(self.db.delete_repair(self.job))
+        self.assertEqual(self.db.get_component_by_id(self.key)["qty"], 6)
+
+    def test_code_change_retains_movements_snapshot_and_excel_match(self):
+        stock_form.save(self.db, dict(self.fields, code="NOVO", price="0,0056"), self.part)
+        self.assertEqual(self.db.get_component_by_id(self.key)["price"], 0.0056)
+        with self.db.get_connection() as conn:
+            history = conn.execute("SELECT code,delta FROM movements ORDER BY id").fetchall()
+        self.assertEqual([tuple(r) for r in history], [("NOVO", 6), ("NOVO", -2)])
+        repair = self.db.get_repair_by_id(self.job)
+        self.assertEqual(json.loads(repair["pricing"])["parts"][0]["code"], "0001")
+        path = self.root / "example.xlsx"
+        self.db.export_master_database(path)
+        plan = self.db.preview_excel(path, "repairs")
+        self.assertEqual(plan.errors, [])
+        self.assertEqual(plan.unchanged, 1)
+        self.db.delete_repair(self.job)
+        self.assertEqual(self.db.get_component_by_id(self.key)["qty"], 6)
+
+    def test_partial_or_fractional_consumption_rolls_back_all_changes(self):
+        for text, amount in (("1:1,broken", 1), ("1:1", 1.5), ("1:1", 2), ("1:1", 0)):
+            with self.subTest(text=text, amount=amount), self.assertRaises(ValueError):
+                self.db.add_repair_with_stock_update("Novo", "123", "", "", "Teste", text, 0, [(1, amount)])
+        self.assertEqual(self.db.get_component_by_id(self.key), self.part)
+        with self.db.get_connection() as conn:
+            for table, count in (("clients", 1), ("repairs", 1), ("movements", 2)):
+                self.assertEqual(conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0], count)
+
+    def test_invalid_stock_limits_do_not_create_movements(self):
+        for value in (1.5, 999_999_998, 10**30):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.db.add_stock_quantity(self.key, value)
+        self.assertFalse(self.db.update_component_qty(self.key, 1.5))
+        self.assertFalse(self.db.add_component("B", "Relé", 1, 1.5))
+        self.assertFalse(self.db.update_component(self.key, "B", "Relé", 1, 1.5))
+        self.assertEqual(self.db.get_component_by_id(self.key), self.part)
+        with self.db.get_connection() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM movements").fetchone()[0], 2)
+
+    def test_old_stock_column_remains_inert_after_reopening_and_editing(self):
+        self.assertNotIn("minimum", self.part)
+        with self.db.get_connection() as conn, conn:
+            conn.execute("ALTER TABLE components ADD COLUMN minimum INTEGER DEFAULT 5")
+            conn.execute("UPDATE components SET minimum=17")
+        self.db.close_connection()
+        self.db.init_database()
+        row = self.db.get_component_by_id(self.key)
+        stock_form.save(self.db, dict(self.fields, qty="2"), row)
+        self.assertEqual(self.db.get_component_by_id(self.key)["minimum"], 17)
 
     def test_description_does_not_change_frozen_price(self):
         self.db.set_setting("labor_rate_1", "150")
@@ -72,13 +141,14 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(row["price"], 12.50)
         self.assertEqual(row["code"], "0001")
         self.assertEqual(row["location"], "Estante B")
+        self.assertNotIn("minimum", row)
         self.assertEqual((self.root / row["datasheet_path"]).read_bytes(), path.read_bytes())
         with self.assertRaisesRegex(ValueError, "código"):
             stock_form.save(self.db, self.fields, pdf=path)
         self.assertEqual(len(list((self.root / "assets" / "datasheets").iterdir())), 1)
 
     def test_invalid_values_cannot_replace_stock(self):
-        for name, invalid in (("qty", "-1"), ("minimum", "2.5"), ("price", "NaN"), ("preco_compra", "x")):
+        for name, invalid in (("qty", "-1"), ("price", "NaN"), ("preco_compra", "x")):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 stock_form.save(self.db, dict(self.fields, **{name: invalid}), self.part)
         self.assertEqual(self.db.get_component_by_id(self.key), self.part)

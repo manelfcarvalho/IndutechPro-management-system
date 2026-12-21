@@ -17,15 +17,27 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from database import preferences
-from database.pricing import line, money, rates_for, saved_pricing, totals
+from database.pricing import line, money, rates_for, saved_pricing, totals, unit_amount
 from ui.utils import resource_path
 
 
+def _numeric_cells(part):
+    qty, price, total = part.get("qty", ""), part.get("price"), part.get("total")
+    return (
+        f"{qty:.15g}" if isinstance(qty, float) else str(qty),
+        unit_amount(price) + " €" if price is not None else "—",
+        format_currency(total) if total is not None else "—",
+    )
+
+
 def _calculate_items_table_widths(parts_list: list, available_width_pt: float) -> list:
-    """Calculate item table widths, expanding the code column for the longest code."""
-    qty_width = 34.0
-    unit_price_width = 70.0
-    total_width = 70.0
+    """Fit long codes and precise prices while reserving space for the description."""
+    numeric = [34.0, 70.0, 70.0]
+    for part in parts_list:
+        for index, value in enumerate(_numeric_cells(part)):
+            measured = pdfmetrics.stringWidth(value, "Helvetica", 9) + 14
+            numeric[index] = max(numeric[index], min(measured, 100.0))
+    qty_width, unit_price_width, total_width = numeric
     min_code_width = 60.0
     min_description_width = 145.0
 
@@ -269,16 +281,11 @@ def generate_repair_pdf(repair_data, filename, db_manager=None):
             ]
         ]
         for item in items:
-            n = item["qty"]
             rows.append(
                 [
                     para(item["code"], 9, muted),
                     para(item["name"], 9),
-                    para(f"{n:g}" if isinstance(n, (int, float)) else n, 9, ink, False, True),
-                    *[
-                        para(format_currency(v) if v is not None else "—", 9, ink, False, True)
-                        for v in (item["price"], item["total"])
-                    ],
+                    *(para(value, 9, ink, False, True) for value in _numeric_cells(item)),
                 ]
             )
         widths = _calculate_items_table_widths(items, width)

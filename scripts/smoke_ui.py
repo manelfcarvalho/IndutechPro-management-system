@@ -28,6 +28,7 @@ def main():
 
         seed(db)
         db.set_setting("table_clients", '{"mode":"Entregue","order":"repair_status","hidden":["repair_status"]}')
+        db.set_setting("table_stock", '{"mode":"A encomendar"}')
         assert len(db.get_all_repairs()) == 32
         def open_database():
             assert threading.current_thread() is not threading.main_thread()
@@ -175,6 +176,7 @@ def main():
                 assert db.get_repair_by_id(33)["total"] == 39
                 assert db.get_component_by_code("NEW-REPAIR")["qty"] == 2
                 assert db.get_component_by_code("EDIT-REPAIR")["qty"] == 2
+                app.picker_deadline = time.monotonic() + 10
                 app.pages["stock"].open_component_details(1)
                 app.root.after(450, check_stock)
 
@@ -183,8 +185,26 @@ def main():
                 if editor is None:
                     app.root.after(70, check_stock)
                     return
+                assert "minimum" not in editor.entries
+                picker = editor.family_picker
+                if not picker.names:
+                    assert time.monotonic() < app.picker_deadline, "Family suggestions did not load"
+                    app.root.after(70, check_stock)
+                    return
                 editors.append(weakref.ref(editor))
                 capture("normal", "editar-componente", editor)
+                family = editor.entries["family"]
+                family.delete(0, "end")
+                family.insert(0, "p")
+                assert picker.listbox.get(0, "end") == ("Passivos", "Proteção")
+                assert picker.frame.winfo_manager() == "place"
+                picker.move(1)
+                picker.move(1)
+                picker.accept()
+                assert family.get() == "Proteção" and not picker.frame.winfo_manager()
+                family.delete(0, "end")
+                family.insert(0, "Nova família")
+                assert not picker.frame.winfo_manager()
                 assert editor.apply_margin.cget("state") == "normal"
                 original_cost = editor.entries["preco_compra"].get()
                 editor.entries["preco_compra"].delete(0, "end")
@@ -204,6 +224,7 @@ def main():
                     app.root.after(70, finish)
                     return
                 assert (part["price"], part["qty"]) == (5, 1)
+                assert part["family"] == "Nova família"
                 from ui.settings import show_settings
                 from ui.customer import client_history
 
@@ -330,10 +351,14 @@ def main():
                     assert win.table.marked == 1
                     assert "Saldo" in win.movements.get("1.0", "end")
                     capture("normal", "inventario")
-                    win.fields[1].delete(0, "end")
-                    win.fields[1].insert(0, "8")
+                    assert len(win.fields) == 3
+                    original = db.get_component_by_id(1)
+                    win.fields[0].delete(0, "end")
+                    win.fields[0].insert(0, "Gaveta 8")
                     win.save_button.invoke()
-                    assert db.get_component_by_id(1)["minimum"] == 8
+                    changed = db.get_component_by_id(1)
+                    assert changed["location"] == "Gaveta 8"
+                    assert changed["qty"] == original["qty"]
                     app.show_page("clients")
                     gc.collect()
                     assert len(editors) == 2 and not any(ref() is not None for ref in editors)
@@ -354,6 +379,11 @@ def main():
             def exported(ok, error):
                 assert ok and not error, error
                 stock = app.show_page("stock")
+                assert stock.mode.get() == "Todo o stock"
+                stock.reset(mode="Esgotado", term="DEMO-01")
+                assert stock.all_stock.winfo_manager() == "pack"
+                stock.all_stock.invoke()
+                assert stock.mode.get() == "Todo o stock" and stock.search_entry.get() == "DEMO-01"
                 db.add_stock_quantity(1, 1)
                 with patch("tkinter.filedialog.askopenfilename", return_value=str(file)):
                     stock.import_from_excel()

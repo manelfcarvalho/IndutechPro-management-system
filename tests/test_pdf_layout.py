@@ -27,6 +27,16 @@ class PdfLayoutTests(unittest.TestCase):
 
         self.assertAlmostEqual(sum(widths), available_width)
 
+    def test_long_quantities_and_precise_prices_stay_on_one_line(self):
+        widths = _calculate_items_table_widths(
+            [{"code": "A", "qty": 123456789, "price": 0.000000123456, "total": 1234567890.12}], 515.0
+        )
+        self.assertGreater(widths[2], 59)
+        self.assertGreater(widths[3], 70)
+        self.assertGreater(widths[4], 70)
+        self.assertGreaterEqual(widths[1], 145)
+        self.assertAlmostEqual(sum(widths), 515)
+
     def test_numeric_columns_are_kept_compact(self):
         widths = _calculate_items_table_widths(
             [{"code": "LONG-CODE-1234567890"}],

@@ -61,7 +61,7 @@ class StockPage(Listing):
             if messagebox.askyesno("Confirmar Eliminação", confirm_message):
                 # Proceder com eliminação
                 def db_operation():
-                    return self.app.db_manager.delete_component(component_id)
+                    return self.app.db_manager.delete_component(component_id, expected=component)
                 
                 def callback(result, error):
                     if error:

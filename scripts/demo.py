@@ -17,6 +17,7 @@ def seed(db):
             5 + i,
             8 + i,
             supplier="Fornecedor de teste",
+            family=("Passivos", "Comutação", "Proteção", "Conectores", "Passivos", "Reguladores")[i],
             preco_compra=round((5 + i) * 0.65, 2),
         )
     for i in range(32):

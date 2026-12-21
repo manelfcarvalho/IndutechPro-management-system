@@ -76,11 +76,30 @@ class ClientEditTests(unittest.TestCase):
         self.assertIsNotNone(self.db.get_client_by_id(client_id))
         self.assertEqual(self.db.get_client_repair_count(client_id), 1)
 
+    def test_stale_client_dialog_cannot_replace_or_delete_a_newer_record(self):
+        key = self.db.add_client("Original", "000")
+        snapshot = self.db.get_client_by_id(key)
+        page = ClientListPage.__new__(ClientListPage)
+        page.app = SimpleNamespace(db_manager=self.db)
+        page._save_client_record(key, "Atual", "001", "", "", expected=snapshot)
+        with self.assertRaisesRegex(ValueError, "mudou"):
+            page._save_client_record(key, "Antigo", "000", "", "", expected=snapshot)
+        with self.assertRaisesRegex(ValueError, "mudou"):
+            self.db.delete_client(key, expected=snapshot)
+        current = self.db.get_client_by_id(key)
+        self.assertEqual(current["name"], "Atual")
+        self.db.add_client("Outro", "002")
+        with self.assertRaisesRegex(ValueError, "telefone"):
+            self.db.update_client(key, "Atual", "002", expected=current)
+        self.assertTrue(self.db.delete_client(key, expected=current))
+        with self.assertRaisesRegex(ValueError, "não existe"):
+            self.db.update_client(key, "Ausente", "003")
+
     def test_client_page_uses_update_when_editing_existing_client(self):
         calls = []
 
         class FakeDbManager:
-            def update_client(self, client_id, name, phone, nif, address):
+            def update_client(self, client_id, name, phone, nif, address, *, expected):
                 calls.append(("update", client_id, name, phone, nif, address))
                 return client_id
 

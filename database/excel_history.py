@@ -5,7 +5,7 @@ from datetime import datetime
 
 from database import pricing
 from database.excel_export import LABOR, PART, REPAIRS
-from database.excel_import import headers, normalize, number, read_row, unique, units
+from database.excel_import import headers, normalize, number, read_row, same_value, unique, units
 
 
 def required(data, key):
@@ -133,9 +133,13 @@ def history(conn, balances):
         prices["parts"] = parts
         if existing:
             old = existing[ident]
-            if (
-                any((old[k] if old[k] != "" else None) != v for k, v in row.items())
-                or pricing.saved_pricing(dict(old)) != prices
+            saved = pricing.saved_pricing(dict(old))
+            # The workbook links to today's stock code. The receipt keeps the code at sale.
+            for part, original in zip(parts, saved.get("parts", [])):
+                if part["id"] == original.get("id"):
+                    part["code"] = original.get("code")
+            if any(not same_value(old[k] if old[k] != "" else None, v) for k, v in row.items()) or not same_value(
+                saved, prices
             ):
                 raise ValueError(f"A reparação #{ident} já existe com outros dados. Edite-a na aplicação.")
             plan.unchanged += 1
