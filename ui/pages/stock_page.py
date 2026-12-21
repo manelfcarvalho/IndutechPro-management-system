@@ -3,8 +3,7 @@ Página de Gestão de Stock
 Permite adicionar, visualizar, pesquisar e editar componentes
 """
 
-import os
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 
 import customtkinter as ctk
 
@@ -362,40 +361,3 @@ class StockPage(Listing):
         except Exception as e:
             print(f"CRITICAL ERROR: Erro ao abrir Entrada de Stock: {e}")
             messagebox.showerror("Erro", f"Erro inesperado ao abrir Entrada de Stock:\n\n{e}")
-    
-    def import_from_excel(self):
-        """Importa componentes de um ficheiro Excel (folha 'Stock' do Master Excel, se existir)"""
-        try:
-            # Solicitar ficheiro para importar
-            filename = filedialog.askopenfilename(
-                filetypes=[("Excel files", "*.xlsx"), ("All files", "*.*")],
-                title="Importar Stock do Excel"
-            )
-            
-            if not filename:
-                return  # Utilizador cancelou
-            
-            if not os.path.exists(filename):
-                messagebox.showerror("Erro", "Ficheiro não encontrado!")
-                return
-            
-            # Executar importação usando método do DB (smart sheet detection)
-            def db_operation():
-                return self.app.db_manager.import_stock_from_excel(filename)
-            
-            def callback(result, error):
-                if error:
-                    messagebox.showerror("Erro", f"Erro ao importar stock:\n\n{str(error)}")
-                    return
-                
-                imported = result.get("imported", 0)
-                updated = result.get("updated", 0)
-                message = "Importação concluída.\n\n"
-                message += f"{imported} novos componentes.\n{updated} componentes atualizados."
-                messagebox.showinfo("Operação Concluída", message)
-                self.refresh_data(force=True)
-            
-            run_db_operation(self.app.root, db_operation, callback)
-        
-        except Exception as e:
-            messagebox.showerror("Erro", f"Erro inesperado: {str(e)}")

@@ -338,11 +338,50 @@ def main():
                     gc.collect()
                     assert len(editors) == 2 and not any(ref() is not None for ref in editors)
                     assert app.root.bind_all("<MouseWheel>") == wheel_after_pages
-                    check_shutdown()
+                    check_excel()
 
                 app.root.after(650, inventory_check)
 
             app.root.after(500, record)
+
+        def check_excel():
+            from ui.utils import run_db_operation
+
+            file = Path(folder) / "preview.xlsx"
+            previous = db.get_component_by_id(1)["qty"]
+            info = patch("tkinter.messagebox.showinfo")
+
+            def exported(ok, error):
+                assert ok and not error, error
+                stock = app.show_page("stock")
+                db.add_stock_quantity(1, 1)
+                with patch("tkinter.filedialog.askopenfilename", return_value=str(file)):
+                    stock.import_from_excel()
+                app.root.after(70, check_preview)
+
+            def check_preview():
+                panel = app.panel
+                if not hasattr(panel, "submit"):
+                    app.root.after(70, check_preview)
+                    return
+                assert panel.submit.cget("state") == "normal"
+                assert db.get_component_by_id(1)["qty"] == previous + 1
+                capture("normal", "excel", app.root)
+                info.start()
+                panel.submit.invoke()
+                assert not app.close_panel()
+                app.root.after(70, check_import)
+
+            def check_import():
+                if app.panel is not None:
+                    app.root.after(70, check_import)
+                    return
+                info.stop()
+                assert db.get_component_by_id(1)["qty"] == previous
+                app.show_page("clients")
+                check_shutdown()
+
+            run_db_operation(app.root, lambda: db.export_master_database(file), exported)
 
         def check_shutdown():
             from ui.utils import run_db_operation

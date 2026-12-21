@@ -7,7 +7,9 @@ Run commands from the repository root. In a packaged installation, data paths ar
 | Path | Responsibility |
 | --- | --- |
 | `main.py` | Starts the app, demo, isolated self-test or update installer |
-| `database/db_manager.py` | SQLite schema, transactions, stock, repairs and Excel exchange |
+| `database/db_manager.py` | SQLite schema, transactions, stock and repairs |
+| `database/excel_export.py`, `database/excel_import.py`, `database/excel_history.py` | Streaming workbook export, validation, atomic imports and historical link checks |
+| `ui/excel.py` | Excel preview, change details and confirmation |
 | `database/pricing.py` | Line rounding, historical rates, VAT and totals |
 | `database/office.py` | Search, filtering, pagination and dashboard queries |
 | `database/recovery.py` | Backup validation, retention and restore |
