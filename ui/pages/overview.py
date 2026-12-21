@@ -32,7 +32,7 @@ class Overview(c.CTkFrame):
                 ("Reparações", "clients", k.BLUE, ("clients", "", "")),
                 ("Clientes", "client_list", k.GREEN, ("client_list", "", "")),
                 ("A receber", "money", k.ORANGE, ("clients", "", "Pendente")),
-                ("A encomendar", "stock", k.GOLD, ("stock", "A encomendar", "")),
+                ("Componentes", "stock", k.BLUE, ("stock", "", "")),
             ]
         ):
             metrics.grid_columnconfigure(i, weight=1, uniform="stats")
@@ -100,7 +100,7 @@ class Overview(c.CTkFrame):
                 self.table.show([], f"Erro ao carregar os dados da empresa · {error}")
                 return
             self.dashboard_data = data
-            values = [data["repairs"], data["customers"], k.money(data["unpaid"]), data["low"]]
+            values = [data["repairs"], data["customers"], k.money(data["unpaid"]), data["components"]]
             for label, value in zip(self.stats, values):
                 label.configure(
                     text=str(value), font=k.font(16 if len(str(value)) > 9 else 21 if "€" in str(value) else 24, True)

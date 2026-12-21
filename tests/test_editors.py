@@ -17,7 +17,6 @@ class EditorTests(unittest.TestCase):
             code="0001",
             name="Relé",
             qty="6",
-            minimum="4",
             preco_compra="7,50",
             price="12,50",
             supplier="Fornecedor",
@@ -72,13 +71,14 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(row["price"], 12.50)
         self.assertEqual(row["code"], "0001")
         self.assertEqual(row["location"], "Estante B")
+        self.assertEqual(row["minimum"], self.part["minimum"])
         self.assertEqual((self.root / row["datasheet_path"]).read_bytes(), path.read_bytes())
         with self.assertRaisesRegex(ValueError, "código"):
             stock_form.save(self.db, self.fields, pdf=path)
         self.assertEqual(len(list((self.root / "assets" / "datasheets").iterdir())), 1)
 
     def test_invalid_values_cannot_replace_stock(self):
-        for name, invalid in (("qty", "-1"), ("minimum", "2.5"), ("price", "NaN"), ("preco_compra", "x")):
+        for name, invalid in (("qty", "-1"), ("price", "NaN"), ("preco_compra", "x")):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 stock_form.save(self.db, dict(self.fields, **{name: invalid}), self.part)
         self.assertEqual(self.db.get_component_by_id(self.key), self.part)

@@ -18,7 +18,7 @@ With dependencies installed, run `python main.py --demo`. For a packaged Windows
 4. Open the saved repair under **Reparações**. Optionally enter an invoice reference under **Prazos e notas**. Choose **Guardar PDF** and print from a PDF reader.
 5. Register payment when received. Generate the PDF again to show the updated payment information.
 
-The dashboard links to repairs, customers, outstanding net payments and items to reorder. Reports show receipts and estimated margins. [Excel exchange](docs/OPERATIONS.md#excel-exchange) includes a preview, conflict checks and a verified pre-import database copy. Use SQLite backups for recovery.
+The dashboard links to repairs, customers, outstanding net payments and the component catalogue. Reports show receipts and estimated margins. [Excel exchange](docs/OPERATIONS.md#excel-exchange) includes a preview, conflict checks and a verified pre-import database copy. Use SQLite backups for recovery.
 
 | Shortcut | macOS | Windows |
 | --- | --- | --- |

@@ -17,9 +17,7 @@ COLUMNS = {
         ("supplier", "Fornecedor", 18, 690),
         ("supplier_ref", "Referência", 16, 880),
         ("location", "Local", 12, 770),
-        ("qty", "Stock", 11, 0),
-        ("minimum", "Mínimo", 11, 0),
-        ("needed", "Pedir", 10, 0),
+        ("qty", "Quantidade", 14, 0),
     ],
     "history": [
         ("id", "Reparação", 11, 0),
@@ -41,7 +39,7 @@ COLUMNS = {
         ("name", "Componente", 25, 0),
         ("supplier", "Fornecedor", 18, 770),
         ("location", "Local", 12, 650),
-        ("qty", "Stock", 13, 0),
+        ("qty", "Quantidade", 16, 0),
         ("price", "Venda", 11, 0),
     ],
     "client_list": [
@@ -54,8 +52,6 @@ COLUMNS = {
 SWATCHES = {
     "Pago": (k.GREEN, "#1C382F"),
     "Pendente": (k.GOLD, "#392F23"),
-    "Esgotado": (k.RED, "#43282B"),
-    "Baixo": (k.GOLD, "#392F23"),
 }
 
 
@@ -261,13 +257,10 @@ class Grid(c.CTkFrame):
             canvas.create_line(12 * s, (i + 1) * self.rh - 1, width * s, (i + 1) * self.rh - 1, fill=k.EDGE)
             for key, _, x, w in self.cols:
                 value = row.get(key)
-                if key == "needed":
-                    needed = max(0, (row["minimum"] or 0) - row["qty"])
-                    self.text(canvas, x, y, str(needed), w - 4, k.GOLD if needed else k.MUTED, 1)
-                elif key == "payment_status":
+                if key == "payment_status":
                     self.badge(x, y, value or "—", w, value)
-                elif key == "qty" and value < (row["minimum"] or 0):
-                    self.badge(x, y, str(value) + " un.", w, "Baixo" if value else "Esgotado")
+                elif key == "qty":
+                    self.text(canvas, x, y, str(value), w - 4, k.INK, 1)
                 elif key in ("date", "paid_at"):
                     self.text(canvas, x, y, "/".join(value[:10].split("-")[::-1]) if value else "—", w - 4, k.MUTED)
                 elif key in ("total", "price"):

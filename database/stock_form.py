@@ -35,7 +35,6 @@ def values(fields, original=None):
     if not data["code"] or not data["name"]:
         raise ValueError("Preencha o código e o nome do componente.")
     data["qty"] = units(fields["qty"], "Stock")
-    data["minimum"] = units(fields["minimum"], "Stock mínimo")
     data["preco_compra"] = quantity(fields["preco_compra"], "Compra")
     data["price"] = money(quantity(fields["price"], "Venda"))
     if original:

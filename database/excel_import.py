@@ -22,7 +22,6 @@ ALIASES = {
         "nome": "name",
         "custo": "preco_compra",
         "supplier ref": "supplier_ref",
-        "minimo": "minimum",
         "stock": "qty",
         "qtd": "qty",
         "preco de compra": "preco_compra",
@@ -209,9 +208,9 @@ def components(conn):
         issues = [f"Falta {STOCK[key]}." for key in ("code", "name") if not data.get(key)]
         if not current and "price" not in data and "preco_compra" not in data:
             issues.append("Indique Preço Venda ou Preço Compra para o novo componente.")
-        for key in ("qty", "minimum", "price", "preco_compra"):
+        for key in ("qty", "price", "preco_compra"):
             if key in data:
-                parse = units if key in ("qty", "minimum") else number
+                parse = units if key == "qty" else number
                 try:
                     data[key] = parse(data[key], STOCK[key])
                 except ValueError as exc:

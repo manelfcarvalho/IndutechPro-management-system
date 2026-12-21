@@ -185,6 +185,7 @@ def main():
                 if editor is None:
                     app.root.after(70, check_stock)
                     return
+                assert "minimum" not in editor.entries
                 picker = editor.family_picker
                 if not picker.names:
                     assert time.monotonic() < app.picker_deadline, "Family suggestions did not load"
@@ -350,10 +351,14 @@ def main():
                     assert win.table.marked == 1
                     assert "Saldo" in win.movements.get("1.0", "end")
                     capture("normal", "inventario")
-                    win.fields[1].delete(0, "end")
-                    win.fields[1].insert(0, "8")
+                    assert len(win.fields) == 3
+                    original = db.get_component_by_id(1)
+                    win.fields[0].delete(0, "end")
+                    win.fields[0].insert(0, "Gaveta 8")
                     win.save_button.invoke()
-                    assert db.get_component_by_id(1)["minimum"] == 8
+                    changed = db.get_component_by_id(1)
+                    assert changed["location"] == "Gaveta 8"
+                    assert changed["minimum"] == original["minimum"] and changed["qty"] == original["qty"]
                     app.show_page("clients")
                     gc.collect()
                     assert len(editors) == 2 and not any(ref() is not None for ref in editors)

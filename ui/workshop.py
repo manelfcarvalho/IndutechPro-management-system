@@ -110,8 +110,8 @@ def inventory(page, initial=None):
     form = k.frame(footer)
     form.pack(fill="x", pady=6)
     fields = []
-    keys = ("location", "minimum", "supplier", "supplier_ref")
-    for i, title in enumerate(("Local", "Mínimo", "Fornecedor", "Referência")):
+    keys = ("location", "supplier", "supplier_ref")
+    for i, title in enumerate(("Localização", "Fornecedor", "Referência")):
         form.grid_columnconfigure(i, weight=1, uniform="fields")
         k.label(form, title, 12, k.MUTED).grid(row=0, column=i, sticky="w", padx=3)
         field = k.field(form, width=70)
@@ -265,21 +265,19 @@ def inventory(page, initial=None):
     def save():
         if not selected:
             return
-        local, minimum, supplier, ref = [f.get().strip() for f in fields]
-        if not minimum.isdecimal() or len(minimum) > 8:
-            return messagebox.showwarning("Mínimo inválido", "Indique um número inteiro positivo ou zero.")
+        values = [f.get().strip() for f in fields]
         try:
             with db.get_connection() as conn, conn:
                 cursor = conn.execute(
-                    """UPDATE components SET location=?,minimum=?,supplier=?,supplier_ref=?
-                    WHERE id=? AND location IS ? AND minimum IS ? AND supplier IS ? AND supplier_ref IS ?""",
-                    (local, int(minimum), supplier, ref, selected["id"], *(selected[k] for k in keys)),
+                    """UPDATE components SET location=?,supplier=?,supplier_ref=?
+                    WHERE id=? AND location IS ? AND supplier IS ? AND supplier_ref IS ?""",
+                    (*values, selected["id"], *(selected[k] for k in keys)),
                 )
                 if cursor.rowcount != 1:
                     raise ValueError("O componente foi alterado. Volte a abrir o inventário.")
         except Exception as error:
             return messagebox.showerror("Inventário", str(error))
-        selected.update(zip(keys, (local, int(minimum), supplier, ref)))
+        selected.update(zip(keys, values))
         for field, key in zip(fields, keys):
             field.delete(0, "end")
             field.insert(0, str(selected[key]))

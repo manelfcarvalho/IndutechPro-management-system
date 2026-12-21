@@ -78,7 +78,7 @@ class StockEditor(Dialog):
         self.fields(left, ("location", "Localização"))
         self.fields(right, ("preco_compra", "Compra · €"), ("margin", "Margem · %"))
         self.fields(right, ("price", "Venda · €"))
-        self.fields(right, ("qty", "Stock · un."), ("minimum", "Mínimo · un."))
+        self.fields(right, ("qty", "Quantidade · un."))
         self.hint = k.label(right, "", 12, k.MUTED, wraplength=275, justify="left")
         self.hint.pack(fill="x", padx=15, pady=(9, 4))
         self.apply_margin = k.button(right, "Aplicar margem ao preço", self.calculate, "normal")
@@ -92,7 +92,7 @@ class StockEditor(Dialog):
         self.view = k.button(attachments, "Abrir PDF", self.open_pdf, "quiet")
         if self.path:
             self.view.pack(side="left", padx=5)
-        defaults = {"qty": 0, "minimum": 5, "price": 0, "preco_compra": 0, **(row or {}), "margin": margin}
+        defaults = {"qty": 0, "price": 0, "preco_compra": 0, **(row or {}), "margin": margin}
         if on_created:
             defaults["name" if " " in search else "code"] = search
             defaults["qty"] = 1
@@ -116,7 +116,7 @@ class StockEditor(Dialog):
                         else self.preview()
                     ),
                 )
-            elif key in ("qty", "minimum", "price"):
+            elif key in ("qty", "price"):
                 entry.bind("<KeyRelease>", lambda e: self.preview())
         self.family_picker = FamilyPicker(page.app, left, self.entries["family"])
         self.preview()
@@ -152,11 +152,7 @@ class StockEditor(Dialog):
         fields = {key: entry.get() for key, entry in self.entries.items()}
         try:
             qty = stock_form.units(fields["qty"], "Stock")
-            low = stock_form.units(fields["minimum"], "Mínimo")
-            self.balance.configure(
-                text=f"A encomendar · {low - qty} un." if qty < low else f"Em stock · {qty} un.",
-                text_color=k.GOLD if qty < low else k.GREEN,
-            )
+            self.balance.configure(text=f"Em stock · {qty} un.", text_color=k.INK)
             suggested = stock_form.sale_price(fields["preco_compra"], fields["margin"])
             self.apply_margin.configure(state="normal" if suggested else "disabled")
             if not suggested:

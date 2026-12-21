@@ -25,7 +25,6 @@ class Listing(c.CTkFrame):
         self.start = self.end = ""
         self.pending = None
         self.mode = self.payment = None
-        self.low = c.IntVar()
         section = self.section
         title, subtitle = {
             "clients": ("Reparações", "Histórico, prazos e pagamentos"),
@@ -74,7 +73,7 @@ class Listing(c.CTkFrame):
             )
             self.period.pack(side="left")
         elif section == "stock":
-            self.mode = k.menu(filters, ["Todo o stock", "A encomendar", "Esgotado"], self.filtered, 155)
+            self.mode = k.menu(filters, ["Todo o stock", "Esgotado"], self.filtered, 155)
             self.mode.pack(side="left", padx=(8, 0))
             tools = k.frame(panel)
             tools.pack(fill="x", padx=14, pady=(0, 10))
@@ -265,7 +264,6 @@ class Listing(c.CTkFrame):
         if self.payment and self.period.get() in self.period.cget("values")[:-1]:
             self.apply_period(self.period.get())
         mode = self.mode.get() if self.mode else ""
-        self.low.set(int(mode in ("A encomendar", "Esgotado")))
         q = Query(
             self.section,
             self.search_entry.get().strip(),
@@ -396,7 +394,7 @@ class Listing(c.CTkFrame):
             action(6, "Eliminar reparação", lambda: self.safe_delete(row), "danger")
         else:
             info("Referência", row["code"])
-            info("Existências", f"{row['qty']} unidades   ·   Mínimo {row['minimum']}")
+            info("Quantidade", f"{row['qty']} un.")
             info("Compra / venda", k.money(row.get("preco_compra")) + "   /   " + k.money(row["price"]))
             info("Fornecedor", row.get("supplier"))
             info("Local", row.get("location"))

@@ -591,10 +591,10 @@ class DatabaseManager(ClientOperationsMixin):
     def search_components(self, search_term: str) -> List[Dict]:
         return self.search_stock_smart(search_term, limit=-1)
 
-    def search_stock_smart(self, query, limit=10, offset=0, low=False):
+    def search_stock_smart(self, query, limit=10, offset=0):
         from database.office import Query, read
 
-        request = Query("stock", query, mode="A encomendar" if low else "", size=limit, offset=offset)
+        request = Query("stock", query, size=limit, offset=offset)
         return read(self, request, suggestions=True)[0]
 
     def get_component_by_id(self, component_id: int) -> Optional[Dict]:
@@ -1613,7 +1613,7 @@ class DatabaseManager(ClientOperationsMixin):
             Dicionário com:
             - total_sales: Soma de total de reparações pagas (apenas 'Pago')
             - pending_repairs: Número de reparações com status 'Pendente'
-            - low_stock_count: Número de componentes com qty < 5
+            - component_count: Number of catalogue entries
         """
         try:
             with self.get_connection() as conn:
@@ -1631,22 +1631,21 @@ class DatabaseManager(ClientOperationsMixin):
                 result = cursor.fetchone()
                 pending_repairs = result[0] if result else 0
                 
-                # Contar componentes com stock baixo (qty < 5)
-                cursor.execute("SELECT COUNT(*) FROM components WHERE qty < 5")
+                cursor.execute("SELECT COUNT(*) FROM components")
                 result = cursor.fetchone()
-                low_stock_count = result[0] if result else 0
+                component_count = result[0] if result else 0
                 
                 return {
                     "total_sales": total_sales,
                     "pending_repairs": pending_repairs,
-                    "low_stock_count": low_stock_count
+                    "component_count": component_count
                 }
         except Exception as e:
             print(f"Erro ao obter estatísticas: {str(e)}")
             return {
                 "total_sales": 0.0,
                 "pending_repairs": 0,
-                "low_stock_count": 0
+                "component_count": 0
             }
     
     def get_unpaid_repairs(self) -> List[Dict]:

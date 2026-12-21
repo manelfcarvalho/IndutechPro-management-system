@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import PatternFill
 
 from database.db_manager import DatabaseManager
 from database.recovery import inspect_backup
@@ -67,7 +68,7 @@ class ExcelTests(unittest.TestCase):
                 self.assertTrue(sheet.auto_filter.ref)
             self.assertEqual(book["Clientes"]["B2"].data_type, "s")
             self.assertEqual(book["Stock"]["B2"].value, "00017")
-            self.assertIn("€", book["Stock"]["K2"].number_format)
+            self.assertIn("€", book["Stock"]["J2"].number_format)
         dst = self.make_db("second")
         self.assertEqual(dst.import_clients_from_excel(self.path)["imported"], 2)
         self.assertEqual(dst.get_client_by_id(1)["phone"], "001234567")
@@ -135,10 +136,46 @@ class ExcelTests(unittest.TestCase):
         item = self.db.get_component_by_code("004")
         self.assertEqual(
             tuple(item[k] for k in ("qty", "price", "preco_compra", "location", "minimum", "supplier")),
-            (7, 16.75, 10, "A-7", 0, "A"),
+            (7, 16.75, 10, "A-7", 5, "A"),
         )
         self.assertEqual(self.db.get_component_by_code("005")["price"], 15.75)
         self.assertEqual(self.db.get_component_by_code("006")["price"], 0)
+
+    def test_colored_stock_rows_are_read_by_value_and_legacy_threshold_is_ignored(self):
+        self.db.add_component("A", "Relé", 2, 4)
+        self.db.add_component("B", "Fusível", 3, 5)
+        with self.db.get_connection() as conn, conn:
+            conn.execute("UPDATE components SET minimum=17 WHERE code='A'")
+        self.db.export_master_database(self.path)
+        with closing(load_workbook(self.path)) as book:
+            sheet = book["Stock"]
+            headers = [cell.value for cell in sheet[1]]
+            self.assertNotIn("Stock mínimo", headers)
+            self.assertEqual(headers[6:10], ["Quantidade", "Localização", "Preço Compra", "Preço Venda"])
+            for index, color in [(2, "FF00AA00"), (3, "FFFF0000")]:
+                for cell in sheet[index]:
+                    cell.fill = PatternFill("solid", fgColor=color)
+            sheet["G4"].fill = PatternFill("solid", fgColor="FFFF0000")
+            book.save(self.path)
+            preview = self.db.preview_excel(self.path, "components")
+            self.assertEqual(preview.unchanged, 2)
+            self.assertFalse(preview.errors or preview.ready)
+            sheet["G2"] = 9
+            sheet["G3"] = 0
+            sheet.row_dimensions[3].hidden = True
+            sheet.insert_cols(8)
+            sheet["H1"] = "Stock mínimo"
+            sheet["H2"] = 99
+            sheet["H3"] = "N/A"
+            book.save(self.path)
+        before = self.path.read_bytes()
+        plan = self.db.preview_excel(self.path, "components")
+        self.assertEqual(plan.updates, [(1, {"qty": 9}), (2, {"qty": 0})])
+        self.assertEqual(self.db.apply_excel(plan)["updated"], 2)
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual([r["qty"] for r in self.records("components")], [9, 0])
+        self.assertEqual(self.db.get_component_by_id(1)["minimum"], 17)
+        self.assertEqual(self.db.preview_excel(self.path, "components").unchanged, 2)
 
     def test_edit_exported_stock_and_append_without_id(self):
         name = "W" * 85 + " · 12 V"
@@ -149,11 +186,11 @@ class ExcelTests(unittest.TestCase):
             self.assertEqual([cell.value for cell in sheet[1][:3]], ["ID", "Código", "Designação"])
             self.assertGreaterEqual(sheet.column_dimensions["C"].width, len(name))
             self.assertEqual(sheet["B2"].value, "0008")
-            for address in ("A2", "B2", "G2", "H2", "J2", "K2"):
+            for address in ("A2", "B2", "G2", "I2", "J2"):
                 self.assertEqual(sheet[address].alignment.horizontal, "center")
             self.assertEqual(sheet["G2"].data_type, "n")
             sheet["G2"] = 11
-            sheet.append([None, "0009", "Relé", "Comutação", None, None, 2, 3, "A-7", None, "4,20"])
+            sheet.append([None, "0009", "Relé", "Comutação", None, None, 2, "A-7", None, "4,20"])
             book.save(self.path)
         plan = self.db.preview_excel(self.path, "components")
         self.assertEqual(plan.updates, [(1, {"qty": 11})])
@@ -177,7 +214,7 @@ class ExcelTests(unittest.TestCase):
         plan = self.db.preview_excel(self.path, "components")
         self.assertFalse(plan.ready)
         self.assertEqual(len(plan.errors), 1)
-        for label in ("Linha 3", "Código", "Designação", "Preço Venda", "Quantidade", "Stock mínimo"):
+        for label in ("Linha 3", "Código", "Designação", "Preço Venda", "Quantidade"):
             self.assertIn(label, plan.errors[0])
         with self.assertRaises(ValueError):
             self.db.apply_excel(plan)
@@ -264,7 +301,7 @@ class ExcelTests(unittest.TestCase):
             ):
                 self.assertEqual(old[key], new[key], key)
         part = dst.get_component_by_id(91)
-        self.assertEqual((part["qty"], part["location"], part["minimum"]), (2, "A1", 11))
+        self.assertEqual((part["qty"], part["location"]), (2, "A1"))
         self.assertEqual(dst.import_repairs_from_excel(self.path)["unchanged"], 32)
         dst.add_stock_quantity(91, 1)
         with self.assertRaisesRegex(ValueError, "quantidades"):

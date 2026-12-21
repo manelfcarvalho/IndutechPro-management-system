@@ -20,7 +20,6 @@ STOCK = {
     "supplier": "Fornecedor",
     "supplier_ref": "Ref. Fornecedor",
     "qty": "Quantidade",
-    "minimum": "Stock mínimo",
     "location": "Localização",
     "preco_compra": "Preço Compra",
     "price": "Preço Venda",
@@ -68,7 +67,6 @@ NUMERIC = (
     | {
         "id",
         "qty",
-        "minimum",
         "part_count",
         "vat",
         "package_weight",

@@ -69,7 +69,7 @@ SOURCES = {
         "r.*",
         "r.code r.name r.family r.supplier r.supplier_ref r.location",
         "r.name COLLATE NOCASE,r.id",
-        "name code qty price supplier supplier_ref location preco_compra minimum",
+        "name code qty price supplier supplier_ref location preco_compra",
     ),
     "client_list": ("clients r", "r.*", "r.name r.phone r.nif r.address", "r.id DESC", "name phone nif id address"),
 }
@@ -94,8 +94,8 @@ def read(db, q, *, suggestions=False):
             match = f"({match} OR r.id=?)"
             args.append(words[0][1:])
         where.append(match)
-    if q.section == "stock" and q.mode in ("A encomendar", "Esgotado"):
-        where.append("r.qty=0" if q.mode == "Esgotado" else "r.qty < r.minimum")
+    if q.section == "stock" and q.mode == "Esgotado":
+        where.append("r.qty=0")
     if q.section == "clients":
         if q.payment:
             where.append("r.payment_status=?")
@@ -110,8 +110,6 @@ def read(db, q, *, suggestions=False):
     order = default
     if q.order in sorts.split():
         order = f"r.{q.order} COLLATE NOCASE {'DESC' if q.desc else 'ASC'},r.id DESC"
-    elif q.section == "stock" and q.order == "needed":
-        order = f"max(0,r.minimum-r.qty) {'DESC' if q.desc else 'ASC'},r.id DESC"
     stock_search = q.section == "stock" and bool(words)
     with db.get_connection() as conn:
         if stock_search:
@@ -193,7 +191,7 @@ def overview(db, days):
     with db.get_connection() as conn:
         repairs = conn.execute("SELECT count(*) FROM repairs").fetchone()[0]
         customers = conn.execute("SELECT count(*) FROM clients").fetchone()[0]
-        low = conn.execute("SELECT count(*) FROM components WHERE qty<minimum").fetchone()[0]
+        components = conn.execute("SELECT count(*) FROM components").fetchone()[0]
         unpaid = conn.execute("SELECT coalesce(sum(total),0) FROM repairs WHERE payment_status='Pendente'").fetchone()[
             0
         ]
@@ -215,7 +213,7 @@ def overview(db, days):
     return dict(
         repairs=repairs,
         customers=customers,
-        low=low,
+        components=components,
         unpaid=unpaid,
         series=series,
         recent=recent,
