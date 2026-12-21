@@ -39,6 +39,7 @@ class Listing(c.CTkFrame):
 
         if section == "clients":
             action("Nova reparação", lambda: app.show_page("service"), "main", "plus")
+            action("Importar histórico", self.import_from_excel, "quiet")
         elif section == "stock":
             action("Novo componente", self.open_component_dialog, "main", "plus")
             action("Entrada", self.open_fast_restock_dialog)
@@ -245,6 +246,11 @@ class Listing(c.CTkFrame):
             }.get(period, "")
         )
         self.end = str(today) if self.start else ""
+
+    def import_from_excel(self):
+        from ui.excel import choose
+
+        choose(self)
 
     def refresh_data(self, force=False):
         if self.app.panel and getattr(self.app.panel, "owner_grid", None) is self.grid_view:

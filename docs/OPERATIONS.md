@@ -53,6 +53,35 @@ Enter a serial number or IMEI in **Nova reparação** and choose **Ver históric
 - Receipts exclude VAT. Older paid repairs without a payment date use their creation date. Estimated margin deducts component costs only. Reports compare the elapsed period with the corresponding previous period, capped at its last available day. Switch between individual intervals and cumulative totals.
 - Use Excel for data exchange. Keep a verified SQLite backup before importing changes.
 
+## Excel exchange
+
+Use **Cópias de segurança → Exportar Excel** to create a private `.xlsx` workbook. It contains customer contact details, purchase costs and internal notes. Share the repair PDF with customers. Export reads a consistent snapshot and replaces the selected workbook only after writing the new file.
+
+| Sheet | Matching rule | Import action |
+| --- | --- | --- |
+| Clientes | Phone number, with cross-checks against ID and tax number | **Clientes → Importar Excel** |
+| Stock | Exact component code | **Stock → Importar Excel** |
+| Reparacoes | Repair ID, customer phone and component codes | **Reparações → Importar histórico** |
+
+### Before confirming
+
+1. Start with a recent export. Keep the header row. Store codes, phone numbers, references and tax numbers as text to preserve leading zeros. Excel cannot recover digits already lost in numeric cells. Supply values instead of formulas. Keep only the rows you want to import. Filters and hidden rows do not exclude records.
+2. Select the matching file. A single-sheet customer or stock workbook can use another sheet name if it has the required columns. Multi-sheet files must identify the target sheet. Review **Novos registos**, **A atualizar**, **Sem alterações**, **Duplicados** and **Erros**. Correct flagged rows and select the file again. No changes are made during review.
+3. **Confirmar importação** applies the reviewed values, even if the workbook has since changed. Cancel and reopen it to pick up edits. Conflicts, duplicates, failed backups or database changes since review block the operation. Each confirmed sheet is its own transaction. A write failure rolls back the entire sheet, including stock movements.
+4. Check the results and the backup path. A verified local SQLite copy is created immediately before each batch that changes data. Keep a separate full backup with attachments for disaster recovery.
+
+### Customer and stock rules
+
+- Supply **Nome** and **Telemóvel** for each customer. Resolve ID, phone or NIF conflicts in the customer record first. An ID alone never authorizes an overwrite.
+- Supply **Código** and **Designação** for each component. **Quantidade** is the final balance, not a delivery. Use **Entrada** for additional units. Quantities and minimums must be non-negative whole numbers.
+- Blank optional fields leave existing values unchanged. Explicit zero is a value. Prices accept a decimal comma or point without thousands separators. New components need a sale or purchase price. If only a purchase price is supplied, the app uses the configured default margin.
+
+### Transferring repair history
+
+Only use a complete, unedited export with original pricing. Import customers first, then closing stock, then history into an installation without repairs. The importer resolves customer and component links against the destination IDs, checks quantities, validates costs and VAT, and preserves payment dates. Closing stock already includes historical consumption, so it is never deducted twice. Existing repairs can be checked for an exact match but cannot be overwritten or extended through Excel.
+
+The 1.2.3 layout supports customer and stock exchange. Its repair sheet lacks the information required for a reliable transfer. Incomplete historical pricing, missing references or mismatched balances also block the batch. Use a SQLite backup to restore a complete installation, including settings and the original movement ledger. Restore attachments separately.
+
 ## Backups and recovery
 
 **Cópias de segurança → Cópia com anexos** creates a consistent SQLite copy and includes existing component files, datasheets and repair attachments. Copy the complete backup folder to another disk. The database contains unencrypted customer information. Restrict access to all copies.

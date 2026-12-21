@@ -326,7 +326,7 @@ class Backups(Scroll):
         )
 
     def export_master_excel(self):
-        """Exporta a base de dados completa para um ficheiro Excel Master."""
+        """Export an exchange workbook without exposing attachment paths."""
         try:
             filename = filedialog.asksaveasfilename(
                 defaultextension=".xlsx",
@@ -338,17 +338,13 @@ class Backups(Scroll):
             if not filename:
                 return
 
-            if os.path.exists(filename):
-                try:
-                    test_file = open(filename, "a")
-                    test_file.close()
-                except (IOError, PermissionError, OSError):
-                    messagebox.showerror(
-                        "Erro",
-                        "O ficheiro está aberto ou sem permissões de escrita.\n\n"
-                        "Feche o ficheiro Excel se estiver aberto e tente novamente.",
-                    )
-                    return
+            if not messagebox.askyesno(
+                "Exportar Excel",
+                "O ficheiro inclui contactos, custos de compra e notas técnicas internas. "
+                "Guarde-o numa pasta privada. Para recuperar a base use uma cópia com anexos.\n\nContinuar?",
+                parent=self.app.root,
+            ):
+                return
 
             def db_operation():
                 return self.app.db_manager.export_master_database(filename)
