@@ -65,6 +65,35 @@ class OfficeTests(unittest.TestCase):
         self.assertEqual(read(self.db, query, suggestions=True)[0], read(self.db, query)[0])
         self.assertEqual(read(self.db, Query("clients", "impossivel", offset=50)), ([], 0, 0))
 
+    def test_stock_matches_and_order_are_consistent(self):
+        for i in range(8):
+            self.db.add_component(f"ABC-{i}", f"Adaptador Relé 12 V {i}", 1, 2)
+        self.db.add_component("ABC", "Relé 12 V", 1, 8, family="Potência")
+        for text in ("rele 12 v", "RELÉ  12V", "potencia", "abc"):
+            with self.subTest(text=text):
+                self.assertEqual(self.db.search_stock_smart(text, limit=1)[0]["code"], "ABC")
+                self.assertEqual(self.db.search_components(text)[0]["code"], "ABC")
+                self.assertEqual(read(self.db, Query("stock", text, size=1), suggestions=True)[0][0]["code"], "ABC")
+        self.assertEqual(self.db.search_stock_smart("abc0")[0]["code"], "ABC-0")
+        self.assertNotIn("ABC", [r["code"] for r in self.db.search_stock_smart("abc", low=True)])
+        self.assertEqual(self.db.search_stock_smart("ABC", offset=1, limit=2), self.db.search_components("ABC")[1:3])
+        self.assertEqual(self.db.search_stock_smart("%"), [])
+        self.db.add_component("C-2", "Fusível 1,5 A", 1, 0)
+        self.assertEqual(self.db.search_stock_smart("1.5A")[0]["code"], "C-2")
+        self.assertFalse(self.db.search_stock_smart("15A"))
+        self.db.add_component("#1", "Referência", 1, 0)
+        self.assertEqual([r["code"] for r in self.db.search_stock_smart("#1")], ["#1", "DEMO-01"])
+
+    def test_stock_families_are_nonempty_and_unique(self):
+        from database.office import component_families
+
+        self.db.add_component("F1", "Um", 1, 1, family="  Ótica ")
+        self.db.add_component("F2", "Dois", 1, 1, family="ótica")
+        self.db.add_component("F3", "Três", 1, 1, family="   ")
+        matches = component_families(self.db)
+        self.assertEqual([name for key, name in matches if key.startswith("ot")], ["Ótica"])
+        self.assertNotIn(("", ""), matches)
+
     def test_exact_component_outside_suggestions(self):
         from ui.pages.service_page import _lookup_rows
 
@@ -72,7 +101,7 @@ class OfficeTests(unittest.TestCase):
             self.db.add_component(f"ABC-{i}", f"Adaptador {i}", 1, 2)
         self.db.add_component("ABC", "Zener", 1, 2)
         suggestions = _lookup_rows(self.db, "stock", "ABC", False)[0]
-        self.assertNotIn("ABC", [row["code"] for row in suggestions])
+        self.assertEqual(suggestions[0]["code"], "ABC")
         self.assertEqual(_lookup_rows(self.db, "stock", "ABC", True)[0][0]["name"], "Zener")
         self.assertEqual(_lookup_rows(self.db, "stock", "adaptador", True)[1], 5)
 

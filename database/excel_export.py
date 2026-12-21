@@ -2,10 +2,12 @@
 
 import sqlite3
 from contextlib import closing
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from xlsxwriter import Workbook
+from xlsxwriter.utility import cell_autofit_width
 
 from database import pricing
 
@@ -60,6 +62,21 @@ LABOR = {"labor1": "Mão de obra 1", "labor2": "Mão de obra 2", "placas": "Plac
 PART = ("Código", "Componente", "Qtd", "Venda unitária", "Compra unitária")
 MONEY = {"price", "preco_compra", "total", "tax", "gross", "labor", "energy", "transport_cost", "tests"}
 RATES = {"rate", "electricity", "preco_hora_teste"}
+NUMERIC = (
+    MONEY
+    | RATES
+    | {
+        "id",
+        "qty",
+        "minimum",
+        "part_count",
+        "vat",
+        "package_weight",
+        "horas_teste",
+        "hours_worked",
+        "electricity_hours",
+    }
+)
 WIDE = {"name", "client", "description", "address", "technical_notes", "problem_summary", "supplier", "device_imei"}
 
 
@@ -94,7 +111,7 @@ def repair_data(db, row, by_id, by_code):
 
 def write_sheet(book, title, columns, rows, extra=0):
     sheet = book.add_worksheet(title)
-    sheet.freeze_panes(1, 1)
+    sheet.freeze_panes(1, 2 if columns is STOCK else 1)
     sheet.hide_gridlines(2)
     sheet.set_tab_color("#F56A32")
     headers = list(columns.values()) + [f"{name} {i + 1}" for i in range(extra) for name in PART]
@@ -104,32 +121,51 @@ def write_sheet(book, title, columns, rows, extra=0):
     head = book.add_format({"bold": True, "font_color": "#FFFFFF", "bg_color": "#243344", "valign": "vcenter"})
     sheet.set_row(0, 25)
     sheet.write_row(0, 0, headers, head)
+
+    # Measure while streaming. XlsxWriter cannot autofit a constant-memory worksheet.
+    @lru_cache(maxsize=1024)
+    def pixels(value, fmt):
+        if isinstance(value, str):
+            return max((max(7 * len(line), cell_autofit_width(line)) for line in value.splitlines()), default=0)
+        if "€" in fmt:
+            return cell_autofit_width(f"{value:,.6f} €")
+        return cell_autofit_width(str(value))
+
+    widths = []
     styles = {}
     formats = []
     for i, (key, label) in enumerate(zip(keys, headers)):
         width = 46 if key in ("description", "technical_notes") else 30 if key in WIDE else 17
         if key in ("date", "paid_at"):
             width = 23
-        sheet.set_column(i, i, max(width, len(label) + 6))
+        widths.append(max(width * 7, cell_autofit_width(label) + 36))
         fmt = "General"
-        if key in MONEY:
+        if key in ("price", "preco_compra"):
+            fmt = '#,##0.00#### "€"'
+        elif key in MONEY:
             fmt = '#,##0.00 "€"'
         elif key in RATES:
             fmt = '0.00## "€"'
         elif key in ("phone", "code", "supplier_ref", "nif", "device_imei", "warranty_number", "invoice_ref"):
             fmt = "@"
-        if fmt not in styles:
-            styles[fmt] = (
-                book.add_format({"num_format": fmt}),
-                book.add_format({"num_format": fmt, "bg_color": "#EEF3F8"}),
-            )
-        formats.append(styles[fmt])
+        centered = key in NUMERIC or fmt == "@"
+        options = {"num_format": fmt, "valign": "vcenter"}
+        if centered:
+            options["align"] = "center"
+        if key not in NUMERIC:
+            options["text_wrap"] = True
+        if (fmt, centered) not in styles:
+            styles[fmt, centered] = (book.add_format(options), book.add_format({**options, "bg_color": "#EEF3F8"}))
+        formats.append((fmt, styles[fmt, centered]))
     last = 0
     for last, values in enumerate(rows, 1):
         if last >= 1048576:
             raise ValueError("Demasiadas linhas para uma folha de Excel.")
         for col, value in enumerate(values):
-            style = formats[col][last % 2]
+            fmt, variants = formats[col]
+            style = variants[last % 2]
+            if value is not None:
+                widths[col] = max(widths[col], pixels(value, fmt) + 18)
             if isinstance(value, str):
                 # Write literal codes and contacts even when they start with '='.
                 if sheet.write_string(last, col, value, style) != 0:
@@ -138,6 +174,9 @@ def write_sheet(book, title, columns, rows, extra=0):
                 sheet.write_number(last, col, value, style)
             elif last % 2:
                 sheet.write_blank(last, col, None, style)
+    for i, width in enumerate(widths):
+        # Excel limits column widths to 255 characters. Longer descriptions wrap.
+        sheet.set_column_pixels(i, i, min(width, 1785))
     sheet.autofilter(0, 0, last, len(headers) - 1)
 
 

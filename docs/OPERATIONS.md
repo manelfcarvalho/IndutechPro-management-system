@@ -42,13 +42,15 @@ For example, a repair with €45 labour and €35 in other charges shows €35 e
 
 Click a repair, customer or component to open its details. The list stays visible alongside the details when space allows. Close the panel or press Esc to return. Repair and component editors open in their own windows.
 
-**Colunas** hides optional columns or restores the table. Click a heading to sort. The arrow shows the direction. The database remembers filters, sort order and column choices for each list. Free-text searches are temporary. Use × to clear search, filters and sorting.
+**Colunas** hides optional columns or restores the table. Click a heading to sort. The arrow shows the direction. The database remembers sort order and column choices for each list, plus repair payment and date filters. Stock always starts with **Todo o stock** when the application opens. Free-text searches are temporary. Use × to clear search, filters and sorting.
 
 Enter a serial number or IMEI in **Nova reparação** and choose **Ver histórico**, or use **Histórico do equipamento** on a saved repair. Try `EXEMPLO-000` in the demo. Matching ignores surrounding spaces and ASCII letter case, and keeps leading zeros. Check the customer and device before proceeding. Repeated identifiers are grouped without changing ownership.
 
 ## Stock and reports
 
-- Search **Stock** by code, name, supplier, reference or location. Keyboard-style barcode scanners can send a code followed by Enter. Use **Entrada** for deliveries. **Inventário** shows minimum quantities and movements recorded since migration. Select **A encomendar** first to see shortages.
+- Search **Stock** by code, name, family, supplier, reference or location. Searches ignore case and accents and allow common spacing and hyphen variations in references. Exact codes and names appear first in the default order. With a stock filter active, select **Pesquisar em todo o stock** to keep the search text and include all balances. Keyboard-style barcode scanners can send a code followed by Enter. Use **Entrada** for deliveries. **Inventário** shows minimum quantities and movements recorded since migration. Select **A encomendar** first to see shortages.
+- In **Família**, type the first letters to see existing families. Click a suggestion or use the arrow keys and Enter. Escape hides the list. You can also type a new family and save the component.
+- **Stock mínimo** is the reorder threshold. An item with 3 units and a minimum of 5 appears under **A encomendar** with a shortage of 2. A zero threshold disables this warning. **Localização** is an optional physical storage reference such as a shelf or drawer.
 - Editing a component preserves the sale price until you change it or select **Aplicar margem ao preço**. Use **Stock → Margem** for the suggested margin on new items. Repricing existing items requires confirmation. Items without a positive purchase cost keep their prices. Reopen a record if another edit changed it.
 - Receipts exclude VAT. Older paid repairs without a payment date use their creation date. Estimated margin deducts component costs only. Reports compare the elapsed period with the corresponding previous period, capped at its last available day. Switch between individual intervals and cumulative totals.
 - Use Excel for data exchange. Keep a verified SQLite backup before importing changes.
@@ -73,8 +75,10 @@ Use **Cópias de segurança → Exportar Excel** to create a private `.xlsx` wor
 ### Customer and stock rules
 
 - Supply **Nome** and **Telemóvel** for each customer. Resolve ID, phone or NIF conflicts in the customer record first. An ID alone never authorizes an overwrite.
-- Supply **Código** and **Designação** for each component. **Quantidade** is the final balance, not a delivery. Use **Entrada** for additional units. Quantities and minimums must be non-negative whole numbers.
-- Blank optional fields leave existing values unchanged. Explicit zero is a value. Prices accept a decimal comma or point without thousands separators. New components need a sale or purchase price. If only a purchase price is supplied, the app uses the configured default margin.
+- In **Stock**, column B is **Código** and column C is **Designação**. The first two columns stay visible as you scroll. Column widths follow the longest displayed content up to the Excel limit. Numeric values are centered.
+- To add a component, append a row with an empty **ID**. SQLite assigns the ID on confirmation. Supply **Código** and **Designação** for each component. Leave the existing code unchanged when correcting a balance. A different code identifies a different component. Select **Stock → Importar Excel** and check the new and changed rows before confirming.
+- **Quantidade** is the final balance, not a delivery. Use **Entrada** for additional units. Quantities and minimums must be non-negative whole numbers.
+- A new component defaults to zero units and a minimum of five when those fields are blank. Blank optional fields leave existing values unchanged. Explicit zero is a value. Prices accept a decimal comma or point without thousands separators. New components need a sale or purchase price. If only a purchase price is supplied, the app uses the configured default margin.
 
 ### Transferring repair history
 

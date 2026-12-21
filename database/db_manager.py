@@ -589,30 +589,13 @@ class DatabaseManager(ClientOperationsMixin):
             return row[0] if row else 0
     
     def search_components(self, search_term: str) -> List[Dict]:
-        """
-        Pesquisa componentes por código, nome ou família
-        
-        Args:
-            search_term: Termo de pesquisa
-        """
-        with self.get_connection() as conn:
-            cursor = conn.cursor()
-            search_pattern = f"%{search_term}%"
-            cursor.execute(
-                "SELECT * FROM components WHERE code LIKE ? OR name LIKE ? OR family LIKE ? ORDER BY name",
-                (search_pattern, search_pattern, search_pattern)
-            )
-            rows = cursor.fetchall()
-            return [dict(row) for row in rows]
+        return self.search_stock_smart(search_term, limit=-1)
 
     def search_stock_smart(self, query, limit=10, offset=0, low=False):
-        pattern = f"%{query}%"
-        with self.get_connection() as conn:
-            return [dict(row) for row in conn.execute("""
-                SELECT * FROM components WHERE (code LIKE ? OR name LIKE ? OR supplier LIKE ?
-                OR supplier_ref LIKE ? OR location LIKE ?) AND (?=0 OR qty < minimum)
-                ORDER BY code = ? DESC, name, id LIMIT ? OFFSET ?
-            """, (pattern, pattern, pattern, pattern, pattern, low, query, limit, offset))]
+        from database.office import Query, read
+
+        request = Query("stock", query, mode="A encomendar" if low else "", size=limit, offset=offset)
+        return read(self, request, suggestions=True)[0]
 
     def get_component_by_id(self, component_id: int) -> Optional[Dict]:
         """Retorna um componente pelo ID"""

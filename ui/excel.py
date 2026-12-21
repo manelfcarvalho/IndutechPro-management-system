@@ -61,12 +61,19 @@ def review(panel, page, plan):
     blocked = bool(plan.errors or plan.duplicates)
     if blocked:
         note = "Corrija as linhas indicadas e volte a importar. Nenhum dado foi alterado."
+        if plan.table == "components":
+            note += " Para um novo componente, deixe o ID vazio e indique código, designação e preço de compra ou venda."
     elif plan.ready:
         note = "Será criada uma cópia antes da gravação. Os campos em branco mantêm os valores existentes."
         if plan.table == "repairs":
             note = "O stock da folha já reflete estas reparações. As quantidades não voltam a ser descontadas. Será criada uma cópia antes de gravar."
         elif plan.table == "components":
-            note += " As quantidades substituem o stock atual."
+            note = (
+                "Será criada uma cópia antes de gravar. O código identifica o componente. "
+                "A quantidade substitui o stock atual. Campos opcionais vazios mantêm os valores existentes."
+            )
+            if plan.inserts:
+                note += " Os novos componentes recebem um ID automático."
     else:
         note = "Não há alterações a importar."
     ctk.CTkLabel(

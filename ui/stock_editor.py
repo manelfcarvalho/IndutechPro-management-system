@@ -10,6 +10,7 @@ import customtkinter as c
 
 from database import stock_form
 from ui import kit as k
+from ui.family_picker import FamilyPicker
 from ui.panel import Dialog, Scroll
 from ui.utils import run_db_operation
 
@@ -117,6 +118,7 @@ class StockEditor(Dialog):
                 )
             elif key in ("qty", "minimum", "price"):
                 entry.bind("<KeyRelease>", lambda e: self.preview())
+        self.family_picker = FamilyPicker(page.app, left, self.entries["family"])
         self.preview()
         if on_created:
             self.grab_set()

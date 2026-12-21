@@ -63,7 +63,7 @@ class ExcelTests(unittest.TestCase):
         with closing(load_workbook(self.path)) as book:
             self.assertEqual(book.sheetnames, ["Clientes", "Stock", "Reparacoes"])
             for sheet in book:
-                self.assertEqual(sheet.freeze_panes, "B2")
+                self.assertEqual(sheet.freeze_panes, "C2" if sheet.title == "Stock" else "B2")
                 self.assertTrue(sheet.auto_filter.ref)
             self.assertEqual(book["Clientes"]["B2"].data_type, "s")
             self.assertEqual(book["Stock"]["B2"].value, "00017")
@@ -139,6 +139,55 @@ class ExcelTests(unittest.TestCase):
         )
         self.assertEqual(self.db.get_component_by_code("005")["price"], 15.75)
         self.assertEqual(self.db.get_component_by_code("006")["price"], 0)
+
+    def test_edit_exported_stock_and_append_without_id(self):
+        name = "W" * 85 + " · 12 V"
+        self.db.add_component("0008", name, 0.1 + 0.2, 4, preco_compra=0.0056)
+        self.db.export_master_database(self.path)
+        with closing(load_workbook(self.path)) as book:
+            sheet = book["Stock"]
+            self.assertEqual([cell.value for cell in sheet[1][:3]], ["ID", "Código", "Designação"])
+            self.assertGreaterEqual(sheet.column_dimensions["C"].width, len(name))
+            self.assertEqual(sheet["B2"].value, "0008")
+            for address in ("A2", "B2", "G2", "H2", "J2", "K2"):
+                self.assertEqual(sheet[address].alignment.horizontal, "center")
+            self.assertEqual(sheet["G2"].data_type, "n")
+            sheet["G2"] = 11
+            sheet.append([None, "0009", "Relé", "Comutação", None, None, 2, 3, "A-7", None, "4,20"])
+            book.save(self.path)
+        plan = self.db.preview_excel(self.path, "components")
+        self.assertEqual(plan.updates, [(1, {"qty": 11})])
+        self.assertEqual(len(plan.inserts), 1)
+        self.assertNotIn("id", plan.inserts[0])
+        self.db.apply_excel(plan)
+        first = self.db.get_component_by_id(1)
+        self.assertEqual((first["qty"], first["price"], first["preco_compra"]), (11, 0.1 + 0.2, 0.0056))
+        created = self.db.get_component_by_code("0009")
+        self.assertGreater(created["id"], 1)
+        self.assertEqual((created["qty"], created["family"], created["price"]), (2, "Comutação", 4.2))
+        self.assertEqual(self.db.import_stock_from_excel(self.path)["unchanged"], 2)
+
+    def test_stock_errors_include_each_missing_field_and_row(self):
+        self.write(
+            "Stock",
+            ["ID", "Código", "Designação", "Preço de Venda", "Qtd", "Mínimo"],
+            [None, "007", "Válido", 2, 3, 5],
+            [None, None, None, None, -1, 0.5],
+        )
+        plan = self.db.preview_excel(self.path, "components")
+        self.assertFalse(plan.ready)
+        self.assertEqual(len(plan.errors), 1)
+        for label in ("Linha 3", "Código", "Designação", "Preço Venda", "Quantidade", "Stock mínimo"):
+            self.assertIn(label, plan.errors[0])
+        with self.assertRaises(ValueError):
+            self.db.apply_excel(plan)
+        self.assertFalse(self.records("components"))
+
+    def test_decimal_noise_does_not_hide_real_price_changes(self):
+        self.db.add_component("001", "A", 0.1 + 0.2, 1, preco_compra=0.000025)
+        self.write("Stock", ["Código", "Designação", "Preço de Venda", "Preço de Compra"], ["001", "A", 0.3, 0.000026])
+        plan = self.db.preview_excel(self.path, "components")
+        self.assertEqual(plan.updates, [(1, {"preco_compra": 0.000026})])
 
     def test_invalid_stock_never_changes_database(self):
         self.db.add_component("A", "Antes", 20, 10)
