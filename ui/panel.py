@@ -32,6 +32,19 @@ class Dialog(c.CTkToplevel):
             control.configure(state="disabled" if saving else "normal")
 
     def destroy(self):
+        # Tk deletes Python commands on destruction but leaves their timers queued.
+        # A later binding can reuse the command name and receive a call without an event.
+        commands = set()
+        pending = [self]
+        while pending:
+            widget = pending.pop()
+            commands.update(widget._tclCommands or ())
+            pending.extend(widget.children.values())
+        for timer in self.tk.splitlist(self.tk.call("after", "info")):
+            script, _ = self.tk.splitlist(self.tk.call("after", "info", timer))
+            if script in commands:
+                # The owning widget will delete the command in super().destroy().
+                self.tk.call("after", "cancel", timer)
         super().destroy()
         # CustomTkinter 5.2.2 removes the window callbacks but keeps its DPI key.
         c.ScalingTracker.window_dpi_scaling_dict.pop(self, None)

@@ -108,16 +108,9 @@ class StockEditor(Dialog):
                 value = str(value or 0).replace(".", ",")
             entry.insert(0, str(value if value is not None else ""))
             if key in ("preco_compra", "margin"):
-                entry.bind(
-                    "<KeyRelease>",
-                    lambda e: (
-                        self.calculate()
-                        if not self.original and e.keysym not in ("Tab", "Left", "Right", "Up", "Down")
-                        else self.preview()
-                    ),
-                )
+                entry.bind("<KeyRelease>", self._on_cost_release)
             elif key in ("qty", "price"):
-                entry.bind("<KeyRelease>", lambda e: self.preview())
+                entry.bind("<KeyRelease>", self.preview)
         self.family_picker = FamilyPicker(page.app, left, self.entries["family"])
         self.preview()
         if on_created:
@@ -134,6 +127,13 @@ class StockEditor(Dialog):
             entry.grid(row=1, column=i, sticky="ew", padx=4)
             self.entries[name] = entry
 
+    def _on_cost_release(self, event=None):
+        # Only a real edit on a new component may replace the sale price.
+        if self.original or event is None or event.keysym in ("Tab", "Left", "Right", "Up", "Down"):
+            self.preview()
+        else:
+            self.calculate()
+
     def calculate(self):
         try:
             price = stock_form.sale_price(self.entries["preco_compra"].get(), self.entries["margin"].get())
@@ -148,7 +148,7 @@ class StockEditor(Dialog):
         entry.insert(0, f"{price:.2f}".replace(".", ","))
         self.preview()
 
-    def preview(self):
+    def preview(self, _event=None):
         fields = {key: entry.get() for key, entry in self.entries.items()}
         try:
             qty = stock_form.units(fields["qty"], "Stock")

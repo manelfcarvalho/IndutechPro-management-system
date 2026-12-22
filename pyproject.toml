@@ -1,6 +1,6 @@
 [project]
 name = "indutechpro"
-version = "1.2.5"
+version = "1.2.6"
 description = "Desktop management app for Indutechpro repairs, clients and stock."
 requires-python = ">=3.11"
 

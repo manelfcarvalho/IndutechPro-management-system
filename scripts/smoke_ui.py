@@ -9,6 +9,7 @@ import time
 import weakref
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 
@@ -82,8 +83,6 @@ def main():
                 ).save(out / f"{name}-{size}.png")
 
         def check_new_component(service, code):
-            from types import SimpleNamespace
-
             service.select_tab("Componentes")
             app.root.update_idletasks()
             before = list(service.selected_components)
@@ -100,15 +99,33 @@ def main():
                 ask.assert_called_once()
             form = service.stock_editor
             assert form.entries["code"].get() == code
+            # Closing the dialog must also cancel delayed work owned by children.
+            unrelated = app.root.after(60000, lambda: None)
+            dialog_timer = form.after(60000, lambda: None)
+            child_timer = form.entries["qty"].after(60000, lambda: None)
             form.cancel()
+            timers = app.root.tk.splitlist(app.root.tk.call("after", "info"))
+            assert dialog_timer not in timers and child_timer not in timers
+            assert unrelated in timers
+            app.root.after_cancel(unrelated)
             assert service.selected_components == before and not db.get_component_by_code(code)
             assert service.search_entry.get() == code
             service.create_component(code)
             form = service.stock_editor
             form.entries["name"].insert(0, "Componente de teste")
+            form.entries["margin"].delete(0, "end")
+            form.entries["margin"].insert(0, "30")
+            form.entries["preco_compra"].delete(0, "end")
+            form.entries["preco_compra"].insert(0, "1")
+            form._on_cost_release(SimpleNamespace(keysym="1"))
+            assert form.entries["price"].get() == "1,30"
             for key, value in (("qty", "3"), ("price", "2")):
                 form.entries[key].delete(0, "end")
                 form.entries[key].insert(0, value)
+            form._on_cost_release()
+            form._on_cost_release(SimpleNamespace(keysym="Tab"))
+            form.preview(SimpleNamespace(keysym="2"))
+            assert form.entries["price"].get() == "2"
             with patch("ui.stock_editor.run_db_operation") as run:
                 form.submit()
                 form.submit()
@@ -209,7 +226,7 @@ def main():
                 original_cost = editor.entries["preco_compra"].get()
                 editor.entries["preco_compra"].delete(0, "end")
                 editor.entries["preco_compra"].insert(0, "0")
-                editor.preview()
+                editor._on_cost_release(SimpleNamespace(keysym="0"))
                 assert editor.apply_margin.cget("state") == "disabled"
                 editor.entries["preco_compra"].delete(0, "end")
                 editor.entries["preco_compra"].insert(0, original_cost)
@@ -486,8 +503,6 @@ def main():
                 db.update_component_qty(part["id"], part["qty"])
 
         def check_late_lookup(service):
-            from types import SimpleNamespace
-
             service.search_entry.insert(0, "DEMO-01")
             with (
                 patch.object(service, "after", side_effect=lambda delay, fn: fn()),
